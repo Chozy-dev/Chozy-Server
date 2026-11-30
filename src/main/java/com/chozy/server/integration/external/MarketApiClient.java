@@ -33,22 +33,10 @@ public final class MarketApiClient {
       DateTimeFormatter.ofPattern("yyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC);
   private static final Duration CACHE_TTL = Duration.ofMinutes(10);
   private static final int CACHE_LIMIT = 256;
-  private static final String RESERVATION_GUARD = """
-      SELECT CASE WHEN NOT coalesce(has_function_privilege(
-          to_regprocedure('public.block_api_account(text,text)'), 'EXECUTE'), false)
-          THEN 'runtime_budget_guard_unavailable'
-      """;
-  private static final String RESERVE = "ELSE public.reserve_api_call(?, ?, true) END";
-  private static final String REQUIRE_SHARED_POLICY = """
-      WHEN NOT EXISTS (
-          SELECT 1 FROM public.api_budget_policy
-          WHERE account = ? AND api = ? AND shared_api IS NOT DISTINCT FROM ?
-      ) THEN 'shared_policy_missing'
-      """;
 
   private final RestClient http;
   private final ObjectMapper mapper;
-  private final JdbcTemplate budgets;
+  private final MarketApiBudget budget;
   private final Clock clock;
   private final String coupangAccount;
   private final String naverAccount;
@@ -59,7 +47,6 @@ public final class MarketApiClient {
   private final String customer;
   private final String hubId;
   private final String hubKey;
-  private final boolean requireSharedPolicy;
   private final LinkedHashMap<String, CachedResponse> cache = new LinkedHashMap<>(16, 0.75f, true);
 
   public MarketApiClient(RestClient http, ObjectMapper mapper, JdbcTemplate budgets, Clock clock,
@@ -68,7 +55,7 @@ public final class MarketApiClient {
       String hubId, String hubKey, boolean requireSharedPolicy) {
     this.http = http;
     this.mapper = mapper;
-    this.budgets = budgets;
+    this.budget = new MarketApiBudget(budgets, requireSharedPolicy);
     this.clock = clock;
     this.coupangAccount = coupangAccount;
     this.naverAccount = naverAccount;
@@ -79,12 +66,11 @@ public final class MarketApiClient {
     this.customer = customer;
     this.hubId = hubId;
     this.hubKey = hubKey;
-    this.requireSharedPolicy = requireSharedPolicy;
   }
 
   public JsonNode products(String keyword) {
     return cached("products:" + keyword, () -> {
-      reserve(coupangAccount, "default");
+      budget.reserve(coupangAccount, "default");
       String query = "keyword=" + encode(keyword) + "&limit=10";
       String date = COUPANG_DATE.format(clock.instant());
       String signature = HexFormat.of().formatHex(sign(coupangSecret, date + "GET" + COUPANG_SEARCH + query));
@@ -107,7 +93,7 @@ public final class MarketApiClient {
     String hint = keyword.replaceAll("(?U)[\\s,]+", "");
     if (hint.isEmpty()) return JsonNodeFactory.instance.arrayNode();
     return cached("keywords:" + hint, () -> {
-      reserve(naverAccount, "ad");
+      budget.reserve(naverAccount, "ad");
       String timestamp = Long.toString(clock.millis());
       String signature = Base64.getEncoder().encodeToString(sign(adSecret, timestamp + ".GET." + SEARCH_AD));
       var uri = URI.create("https://api.searchad.naver.com" + SEARCH_AD + "?hintKeywords=" + encode(hint)
@@ -120,7 +106,7 @@ public final class MarketApiClient {
 
   public JsonNode trend(String keyword, LocalDate start, LocalDate end, String unit) {
     return cached("trend:" + unit + ":" + start + ":" + end + ":" + keyword, () -> {
-      reserve(naverAccount, "trend");
+      budget.reserve(naverAccount, "trend");
       var payload = Map.of("startDate", start.toString(), "endDate", end.toString(), "timeUnit", unit,
           "keywordGroups", List.of(Map.of("groupName", keyword, "keywords", List.of(keyword))));
       var response = request(http.post().uri("https://naverapihub.apigw.ntruss.com/search-trend/v1/search")
@@ -143,32 +129,8 @@ public final class MarketApiClient {
     });
   }
 
-  private void reserve(String account, String api) {
-    String result = null;
-    for (int attempt = 0; attempt < 3; attempt++) {
-      if (attempt > 0) {
-        try {
-          Thread.sleep(Duration.ofSeconds(1));
-        } catch (InterruptedException ex) {
-          Thread.currentThread().interrupt();
-          throw new IllegalStateException("Market reservation interrupted", ex);
-        }
-      }
-      if (requireSharedPolicy) {
-        String parent = "trend".equals(api) ? "hub" : null;
-        result = budgets.queryForObject(RESERVATION_GUARD + REQUIRE_SHARED_POLICY + RESERVE,
-            String.class, account, api, parent, account, api);
-      } else {
-        result = budgets.queryForObject(RESERVATION_GUARD + RESERVE, String.class, account, api);
-      }
-      if (!"interval".equals(result)) break;
-    }
-    if ("trend".equals(api) && "exhausted:day".equals(result)) throw new DataLabDailyLimit();
-    if (!"reserved".equals(result)) throw new IllegalStateException("Market call budget unavailable");
-  }
-
   private void block(String account, String api) {
-    budgets.queryForObject("SELECT public.block_api_account(?, ?)", String.class, account, api);
+    budget.block(account, api);
     throw new ProviderResponseException("Market API access restricted");
   }
 

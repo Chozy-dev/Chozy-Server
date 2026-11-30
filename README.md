@@ -117,6 +117,7 @@ DB가 이미 실행 중이면 [Spring 기동](docs/API_TESTING.md#swagger에서-
 - [Collector 현재 상태](https://github.com/Chozy-dev/Chozy-DataCollector/blob/main/docs/CONTEXT.md): 수집·발행 진행 상황
 - [기능별 API 호출량과 한도](docs/API_USAGE.md) — 외부 호출 수, 공식·실측·내부 운영값
 - [분석·리포트](docs/ANALYSIS.md) — 스크리닝, 분석 작업, 재계산
+- [홈 발행본 조회](docs/HOME.md) — 공급 추천, 쿠팡 베스트, 네이버 시즌·비교
 - [계정·사용량](docs/ACCOUNTS.md) — 가입, 토큰, 회원 데이터, 무료 횟수
 - [관심상품·알림](docs/FAVORITES_NOTIFICATIONS.md) — 등록, 판매 결과, 설정, 읽음 처리
 - [API 테스트](docs/API_TESTING.md) — Swagger와 시장 데이터 검증
