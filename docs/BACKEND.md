@@ -8,7 +8,7 @@
 
 DB 자동 초기화는 [환경과 migration 경계](#환경과-migration-경계), 인증과 CORS는 [보안 계약](#응답예외보안)을 따른다. Actuator는 미도입이다.
 
-기능별 계약은 [계정·사용량](ACCOUNTS.md), [분석·리포트](ANALYSIS.md), [관심상품·알림](FAVORITES_NOTIFICATIONS.md)에 있다. 호출 횟수와 공급사 제한은 [API_USAGE](API_USAGE.md)를 따른다.
+기능별 계약은 [홈 발행본 조회](HOME.md), [계정·사용량](ACCOUNTS.md), [분석·리포트](ANALYSIS.md), [관심상품·알림](FAVORITES_NOTIFICATIONS.md)에 있다. 호출 횟수와 공급사 제한은 [API_USAGE](API_USAGE.md)를 따른다.
 
 ## 패키지와 의존 방향
 
@@ -55,22 +55,7 @@ API를 구현할 때 **HTTP 메서드 + 정확한 경로**를 SecurityConfigurat
 
 ## Collector와 PostgreSQL 경계
 
-Collector의 `products/product_options/product_history/product_events`는 최신 상태/옵션/실제 변경 관측/출처 있는 사건이며 Spring 소유가 아니다. 점수 큐·산식·수집·완료 증표·발행은 Collector 책임이다. Spring에서 점수 산식을 복사하거나 홈 점수를 재계산하지 않는다. NULL/미확인/0을 구분하고 DOMEME/OWNERCLAN을 합쳐 순위 매기지 않는다.
-
-공급 추천은 검토된 스키마의 SQL `public.read_supply_home(source,size)`로 읽는다(size 1~1000, source DOMEME/OWNERCLAN). 발행본의 `updatedAt`과 순위순 `items`를 응답에 사용한다. 완료본 없음(SQL NULL)과 완료본의 빈 items를 구분한다. 접속 또는 응답 해석 실패는 H001/503이다.
-
-쿠팡과 네이버 시즌 JDBC 조회는 각각 Collector의 `coupang_API/persistence/best.py:read_published`, `naver_API/queries.py:read_published/read_compare`의 발행 계약을 따른다. API마다 SQL 한 문장으로 최신 완료 배치를 고르므로 메타데이터와 상품·키워드를 같은 DB 스냅샷에서 읽는다. 비교는 같은 기준일의 완료 쿠팡 발행본에서 상품명과 키워드의 공백을 제거한 뒤 포함 여부를 확인하고, 카테고리를 가로질러 상품 ID를 중복 제거해 센다. 네이버 단독 조회는 쿠팡 객체에 의존하지 않는다.
-
-홈 시장 조회 전용 Collector 로그인에는 `public` 스키마 `USAGE`와 아래 조회 권한이 필요하다. 테이블 이름은 Collector 운영 스키마의 `public` 기준이다. 연결에는 읽기 전용 기본 트랜잭션과 제한 시간을 설정한다. 운영 로그인과 권한 적용은 별도 배포 작업이다.
-
-| 객체 | 필요한 SELECT 컬럼 |
-| --- | --- |
-| `coupang_best_batches` | `snapshot_date, published_at, status` |
-| `coupang_best_categories` | `snapshot_date, category_id, category_name, status` |
-| `coupang_best_published` | `snapshot_date, category_id, rank, product_id, product_name, price, is_rocket, previous_rank, rank_change, rank_status` |
-| `naver_season_batches` | `snapshot_date, published_at, status` |
-| `naver_season_themes` | `snapshot_date, theme_code, theme_name` |
-| `naver_season_published` | `snapshot_date, theme_code, rank, keyword, monthly_search_count, growth_rate` |
+[홈 발행본 조회 계약](HOME.md#collector-조회와-읽기-권한)에서 Collector의 소유 범위와 Spring 조회 계정 권한을 확인한다.
 
 Spring 사용자/인증/리포트/관심상품/알림/사용량 데이터는 `chozy` 소유다. `db/migration/chozy`와 `chozy.flyway_schema_history`는 Collector Python migration/ledger와 독립적이다. 운영에서는 전용 migration 관리자와 비소유 Spring runtime 로그인을 구분하며 runtime에는 DDL 권한을 주지 않는다. 운영 Flyway 적용은 별도 검증·승인 작업이며 애플리케이션 startup에서는 disabled다. 필요 시 자체 저장과 Collector 조회에 별도 DataSource/계정을 둔다. Collector 관리자 계정을 재사용하지 않는다.
 
@@ -78,24 +63,7 @@ Collector 운영 DB의 함수 실행 권한은 `access.py`의 SECURITY DEFINER �
 
 실시간 요청 호출은 정기 발행 조회와 별개다. 실제 계정/API별 공동 `reserve_api_call`/차단 계약과 권한을 먼저 확인한다. 로컬 카운터로 대체하거나 usage 초기화/차단 해제로 우회하지 않는다. 주소·인증·요청/응답 계약이 미정인 Collector HTTP/AI 클라이언트와 외부 설정 bean은 미리 만들지 않았다. 계약 확정 시 `@ConfigurationProperties`+검증, 환경변수 비밀값 주입, timeout/오류 매핑을 통합 경계에 추가한다.
 
-## 홈 공급 조건 우수 상품 조회
-
-- 공개 `GET /home/products/recommended`는 필수 `source`(`DOMEME`, `OWNERCLAN`)와 선택 `size`(기본 10, 1~1000)를 받는다. 필수값 누락은 C008/400, 타입과 소싱처 코드 오류는 C005/400, 크기 범위 오류는 C001/400이다.
-- `RecommendedProductReader`는 한 소싱처의 최신 완료 발행본에서 요청한 개수까지 순위순으로 읽는다. HTTP 응답은 발행본의 `updatedAt`을 반환하고 순위, 미확인 지표의 null, 실제 측정값 0을 유지한다. `shippingDays`는 소수를 포함할 수 있는 숫자 또는 null이다. 조회 결과에 발행본이 없으면 `updatedAt: null, items: []`를, 상품이 없는 완료 발행본은 `items: []`와 해당 발행본 시각을 반환한다. 두 경우 모두 200이다. [발행본 검증 절차](API_TESTING.md#홈-공급-추천-발행본-검증)
-- 발행본 조회 제공자가 미등록이거나 데이터 소스를 사용할 수 없으면 H001/503을 반환한다. 추천 JDBC 설정은 홈 시장 발행본 JDBC와 독립적으로 활성화한다.
-
-## 홈 쿠팡 베스트 상품 조회
-
-- 공개 `GET /home/keywords/coupang`은 선택값 `categoryId`를 양의 정수로 받는다. 범위 오류는 C001/400이고 형식 오류는 C005/400이다. 날짜는 원본 명세에 따라 요청값으로 받지 않으며, 스냅샷 날짜 기준 최신 완료 발행본의 발행 시각을 `updatedAt`으로 반환한다.
-- `CoupangBestReader`는 카테고리와 순위순 상품을 동일 완료 발행본에서 읽는다. 카테고리는 ID 오름차순으로 반환하고 미선택 시 첫 카테고리를 기본으로 선택한다. 요청한 ID가 그 발행본에 없으면 요청 ID와 발행 시각을 유지하고 상품만 빈 배열로 반환한다. 완료 발행본이 없으면 두 목록을 빈 배열로, `updatedAt`과 `selectedCategoryId`를 null로 반환한다.
-- 순위 변동은 발행본 값을 유지한다. 전일 비교 기준이 없으면 `previousRank`, `rankChange`, `rankStatus`는 모두 null이다. 전일 발행본은 있지만 해당 상품이 전일 순위에 없으면 `rankStatus`는 `NEW`다. 조회 제공자가 미등록이거나 데이터 소스를 사용할 수 없으면 H002/503을 반환한다.
-
-## 홈 네이버 시즌 키워드와 쿠팡 비교
-
-- 공개 `GET /home/keywords/naver`와 `GET /home/keywords/compare`는 선택값 `themeCode`를 양의 정수로 받는다. 최신 완료 네이버 발행본을 기준으로 코드가 가장 작은 테마를 기본 선택하고 순위순 최대 10개를 사용한다. 요청한 테마가 발행본에 없으면 요청 코드와 빈 항목을 반환한다. 발행본 자체가 없으면 갱신 시각과 선택 코드는 null이다.
-- 비교는 같은 기준일이며 상품이 있는 완료 쿠팡 발행본에서 키워드별 고유 일치 상품 수를 사용한다. 1개 이상과 0개를 각각 `matchedKeywords`와 `unmatchedKeywords`로 반환하고 두 발행 시각 중 나중 값을 사용한다. 비교할 쿠팡 발행본이 없으면 두 목록을 비우고 안내를 반환한다. 불완전한 일치 건수와 미등록 조회 제공자는 H003/503이다.
-
-## Spring DB 기반과 회원 정책
+## Spring DB 기반
 
 ### 환경과 Migration 경계
 
@@ -107,34 +75,12 @@ Collector 운영 DB의 함수 실행 권한은 `access.py`의 SECURITY DEFINER �
 
 Flyway core와 PostgreSQL 모듈은 Boot BOM 버전을 사용한다. `V1__create_chozy_schema.sql`은 스키마 경계, `V2__create_members.sql`은 회원 테이블을 담당한다. Flyway가 history 배치를 위해 스키마를 먼저 만들므로 V1은 `IF NOT EXISTS`다. 이력은 `chozy.flyway_schema_history`에 checksum·버전·성공 여부로 관리한다. validate-on-migrate=true, baseline-on-migrate=false, clean-disabled=true다. 스키마 변경은 다음 버전의 migration으로 추가한다. Collector `schema_migrations`와 기존 DDL은 참조하거나 수정하지 않는다. 운영에서도 스키마·소유자·runtime 권한을 분리한다.
 
-### 최소 회원 데이터와 중복 정책
-
-`chozy.members`는 API의 숫자 userId에 대응하는 bigint identity PK, login_id, password_hash, nickname, email, 필수 약관/개인정보 동의 시각, 생성/수정 시각, nullable verified_di_hash/di_verified_at을 갖는다. password_hash에는 PasswordEncoder 결과만 저장한다. 원문 비밀번호·전화번호·원본 DI는 저장하지 않는다. `updated_at`은 프로필 수정 서비스에서 갱신한다. 약관 버전·탈퇴/재가입·보관 정책은 운영 전 확정해야 한다.
-
-- loginId: 앞뒤 Unicode 공백 제거 후 Locale.ROOT 소문자화. 저장값은 ASCII `[a-z0-9][a-z0-9_.-]{0,99}`로 제한한다. 정규화된 값에 Unique 제약을 두며 비정규 저장은 CHECK로 거부한다. 이는 이번 DB 정책이며 원본 명세에는 길이/문자/대소문자 정책이 없으므로 2단계 API 검증과 UI 계약을 맞춘다.
-- email: 앞뒤 공백 제거 후 전체 주소 소문자화, 내부 공백 불허. DB는 소문자 canonical 값·최소 @ 구조와 Unique를 강제한다. API의 @Email DTO 검증과 함께 적용한다. 로컬 파트도 대소문자를 구분하지 않는 서비스 정책이며 공급자별 점 제거·plus alias 병합은 하지 않는다. 수정 시에도 같은 정책과 Unique를 적용한다. 국제화 주소 지원 범위는 후속 확정한다.
-- 사전 중복 확인 API는 사용자 안내용이다. 동시 가입의 최종 판정은 DB Unique다. 서비스의 제약 위반 트랜잭션은 rollback하며 Unique 충돌은 C002로 변환한다.
-- DI: 미인증 회원의 두 필드는 모두 NULL이다. 두 필드가 함께 있을 때만 허용하고 verified_di_hash에는 Unique를 적용한다(NULL 여러 개 허용). 컬럼은 32~128자의 URL-safe 문자열을 임시 저장 계약으로 예약했으며 해시 알고리즘을 확정한 것이 아니다. DB는 인증 진위를 판정할 수 없다. 신뢰한 업체 검증 결과만 서버 내부에서 기록해야 하며 현재 Entity에는 DI 입력 경로가 없다. 통합 테스트의 합성 문자열은 폐기되는 테스트 DB의 제약 fixture일 뿐 개발 DB에 인증 회원을 만들지 않는다.
-- 본인인증이 없으면 서로 다른 아이디와 이메일을 쓰는 동일인의 중복 가입까지 막을 수 없다. Unique 제약과 실제 본인인증은 별개이며 전화번호 일치만으로 동일인이나 DI로 취급하지 않는다.
-
-회원 Entity와 Repository는 API DTO와 분리한다. 가입과 회원 관리의 트랜잭션은 Spring JPA transaction manager를 기반으로 Service 유스케이스 경계에 둔다. Collector의 완료 추천·시장 snapshot 조회는 JDBC/SQL 경계로 유지한다.
-
-### 미구현 인증과 원본 차이
-
-기획서 2.1(인쇄 4쪽)은 휴대폰 본인인증 필수·DI 해시 기반 1인 1계정과 소셜 첫 로그인에서도 인증을 요구한다. 반면 회원가입 API 원본은 loginId/password/nickname/email/termsAgreed/privacyAgreed만 받으며 인증 결과 계약이 없다. 기획서는 소셜 가입 시 아이디·비밀번호가 없다고 명시하지만 현재 테이블은 로컬 계정용 필수 컬럼이다. 소셜 구현 시 credential 분리 또는 nullable 정책 migration을 검토해야 한다. 원본 자료는 보존하고 이번 단계는 아래 개발용 임시 가입 정책을 적용한다. 운영 가입은 본인인증 계약 보완 후 구현한다.
-
-1. 휴대폰 본인인증 API 연동·DI 발급/검증은 미구현이다. 업체 선정, 실제 DI 응답 필드·사이트 범위·재사용/만료/서명 검증 계약을 확인해야 한다.
-2. 원본 DI를 저장하지 않는 키 기반 해시(HMAC 등), key 보관/버전/회전, canonical 인코딩을 검토하고 업체 선정 후 확정한다. 임시 해시를 생성해 인증값으로 사용하는 경로는 없다.
-3. 동일 DI의 1인 1계정 보장과 기존 회원 연계/충돌/탈퇴 후 재가입 정책을 정해야 한다. 가입 요청의 미검증 DI를 신뢰하거나 아이디 중복 검사만으로 1인 1계정을 보장했다고 처리하지 않는다.
-4. 카카오·네이버 로그인과 기존 계정 연결은 미구현이다. 후속 외부 계정 테이블에는 `(provider, provider_user_id)` Unique가 필요하다. 동일 DI로 검증된 회원은 별도 계정 생성보다 기존 회원 연결을 우선 검토하되 본인 확인과 계정 탈취 방지 정책을 확정한다. 이메일/전화번호 일치만으로 자동 연결하지 않는다.
-5. 이메일 인증과 비밀번호 찾기·재설정은 후속이다. 기획서의 이메일은 알림용 필수 입력이며, 인증을 도입하면 목적과 계약을 정한다.
-
 ## 자료 차이와 미확정 사항
 
 - 서버 참고 자료는 PDF 1개와 Markdown 41개(실제 URL이 있는 API 39개, 템플릿 2개)다. 공통/인증 에러 표는 서버 참고 폴더에 없어 Collector `docs/references/API 명세서/에러 코드` 원본을 읽었다. 원본 자료는 수정하지 않았다.
 - 오류 envelope는 빈 템플릿의 A007 예시에만 명시되어 있다. errors 항목의 세부 필드/값은 정의되지 않아 빈 배열로 유지한다. 새 traceId/timestamp/path 필드를 만들지 않았다. A007은 코드 표에 없어 등록하지 않았다.
 - 인증·토큰 오류는 [인증 오류 계약](ACCOUNTS.md#오류-계약-보완)을 따른다. 406 등 표에 없는 HTTP 오류 정책은 미확정이며 미분류 MVC 오류는 C004로 처리한다.
-- 본인인증·DI·소셜 연결의 명세 차이는 [미구현 인증과 원본 차이](#미구현-인증과-원본-차이)에 있다. 수집·호출 정책의 최신 상태는 [Collector 문서](https://github.com/Chozy-dev/Chozy-DataCollector/blob/main/docs/CONTEXT.md)를 참고한다.
+- 본인인증·DI·소셜 연결의 명세 차이는 [미구현 인증과 원본 차이](ACCOUNTS.md#미구현-인증과-원본-차이)에 있다. 수집·호출 정책의 최신 상태는 [Collector 문서](https://github.com/Chozy-dev/Chozy-DataCollector/blob/main/docs/CONTEXT.md)를 참고한다.
 
 ## 코드와 테스트 배치
 
