@@ -1,8 +1,10 @@
 package com.chozy.server.favorite.repository;
 
+import com.chozy.server.analysis.dto.AnalysisSource;
 import com.chozy.server.favorite.dto.Favorites.Counts;
 import com.chozy.server.favorite.dto.Favorites.LatestSale;
 import com.chozy.server.favorite.dto.Favorites.SaleResult;
+import com.chozy.server.favorite.dto.Favorites.SelectedOption;
 import com.chozy.server.favorite.dto.Favorites.Status;
 import com.chozy.server.report.dto.ReportDetail;
 import java.math.BigDecimal;
@@ -23,7 +25,9 @@ public class FavoriteRepository {
   private static final String ACTIVE_REPORT_FAVORITES = """
       SELECT id, report_id, product_name, status, wholesale_price, shipping_fee, expected_selling_price,
              profit_per_unit, margin_rate, saved_score, saved_supply_score, saved_market_score,
-             created_at, updated_at, status_updated_at
+             created_at, updated_at, status_updated_at, tracking_source, source_product_id, product_image_url,
+             purchase_url, supplier_name, option_id, option_name, current_price, current_stock, current_score,
+             current_supply_score, current_market_score, supply_at, market_at, market_price_at
       FROM chozy.member_favorites
       WHERE member_id = :member AND deleted_at IS NULL AND report_id IS NOT NULL
       """;
@@ -61,14 +65,22 @@ public class FavoriteRepository {
   public long insert(long memberId, ReportDetail report, Status status, OffsetDateTime now) {
     var profit = report.internalDiagnosis().profitability();
     var summary = report.summary();
-    return jdbc.sql("""
+    var product = report.product();
+    var option = product.selectedOption();
+    boolean manual = report.source() == AnalysisSource.MANUAL;
+    var stability = report.internalDiagnosis().supplyStability();
+    var stock = option != null ? option.stockQuantity() : stability == null ? null : stability.stockQuantity();
+    long id = jdbc.sql("""
         INSERT INTO chozy.member_favorites (
           member_id, report_id, product_name, keyword, status, wholesale_price, shipping_fee, expected_selling_price,
           profit_per_unit, margin_rate, saved_score, saved_supply_score, saved_market_score,
-          created_at, updated_at, status_updated_at
+          created_at, updated_at, status_updated_at, tracking_source, source_product_id, product_image_url,
+          purchase_url, supplier_name, option_id, option_name, current_price, current_stock, search_volume,
+          fee_rate, market_price, next_supply_at, next_market_at, market_price_at
         ) VALUES (
           :member, :report, :name, :keyword, :status, :price, :shipping, :selling,
-          :profit, :margin, :score, :supply, :market, :now, :now, :now
+          :profit, :margin, :score, :supply, :market, :now, :now, :now, :source, :product, :image,
+          :url, :seller, :option, :label, :price, :stock, :volume, :fee, :marketPrice, :nextSupply, :nextMarket, :marketPriceAt
         ) RETURNING id
         """).param("member", memberId).param("report", report.reportId()).param("name", report.product().productName())
         .param("keyword", report.externalDiagnosis().keyword()).param("status", status.name())
@@ -76,8 +88,34 @@ public class FavoriteRepository {
         .param("selling", profit.expectedSellingPrice()).param("profit", profit.profitPerUnit())
         .param("margin", profit.marginRate()).param("score", summary.score())
         .param("supply", summary.supplyConditionScore()).param("market", summary.marketConditionScore())
-        .param("now", now).query(Long.class).single();
+        .param("source", report.source().name()).param("product", product.productId())
+        .param("image", product.productImageUrl()).param("url", product.purchaseUrl())
+        .param("seller", product.supplierName()).param("option", option == null ? null : option.optionId())
+        .param("label", option == null ? null : option.optionName()).param("stock", stock)
+        .param("volume", report.externalDiagnosis().monthlySearchCount()).param("fee", profit.feeRate())
+        .param("marketPrice", profit.marketPrice()).param("nextSupply", manual ? null : now)
+        .param("marketPriceAt", profit.marketPrice() == null ? null : report.analyzedAt())
+        .param("nextMarket", now.plusDays(7)).param("now", now).query(Long.class).single();
+    if (!manual) observe(id, now, profit.wholesalePrice(), stock);
+    return id;
   }
+
+  public void observe(long id, OffsetDateTime at, BigDecimal price, BigDecimal stock) {
+    jdbc.sql("""
+        INSERT INTO chozy.favorite_observations (favorite_id, observed_at, price, stock)
+        VALUES (:id, :at, :price, :stock)
+        """).param("id", id).param("at", at).param("price", price).param("stock", stock).update();
+  }
+
+  public List<Observation> history(long id, OffsetDateTime start) {
+    return jdbc.sql("""
+        SELECT observed_at, price, stock FROM chozy.favorite_observations
+        WHERE favorite_id=:id AND observed_at >= :start ORDER BY observed_at
+        """).param("id", id).param("start", start).query((row, i) -> new Observation(
+            time(row, "observed_at"), row.getBigDecimal("price"), row.getBigDecimal("stock"))).list();
+  }
+
+  public record Observation(OffsetDateTime at, BigDecimal price, BigDecimal stock) {}
 
   public void changeStatus(long memberId, long favoriteId, Status status, OffsetDateTime now) {
     jdbc.sql("""
@@ -116,17 +154,37 @@ public class FavoriteRepository {
     return new Entry(row.getLong("id"), row.getLong("report_id"), row.getString("product_name"),
         Status.valueOf(row.getString("status")), row.getBigDecimal("wholesale_price"),
         row.getBigDecimal("shipping_fee"), row.getBigDecimal("expected_selling_price"),
-        row.getBigDecimal("profit_per_unit"), row.getBigDecimal("margin_rate"), row.getBigDecimal("saved_score"),
+        row.getBigDecimal("profit_per_unit"), row.getBigDecimal("margin_rate"), score(row, "score"),
+        score(row, "supply_score"), score(row, "market_score"),
+        time(row, "created_at"), time(row, "updated_at"), time(row, "status_updated_at"),
+        AnalysisSource.valueOf(row.getString("tracking_source")), row.getString("source_product_id"),
+        row.getString("product_image_url"), row.getString("purchase_url"), row.getString("supplier_name"),
+        row.getString("option_id") == null ? null : new SelectedOption(row.getString("option_id"), row.getString("option_name")),
+        row.getBigDecimal("current_price"), row.getBigDecimal("current_stock"), row.getBigDecimal("saved_score"),
         row.getBigDecimal("saved_supply_score"), row.getBigDecimal("saved_market_score"),
-        time(row, "created_at"), time(row, "updated_at"), time(row, "status_updated_at"));
+        time(row, "supply_at"), time(row, "market_at"), time(row, "market_price_at"));
+  }
+
+  private static BigDecimal score(ResultSet row, String name) throws SQLException {
+    boolean refreshed = row.getObject("supply_at") != null || row.getObject("market_at") != null
+        || row.getBigDecimal("current_score") != null;
+    return row.getBigDecimal((refreshed ? "current_" : "saved_") + name);
   }
 
   private static OffsetDateTime time(ResultSet row, String column) throws SQLException {
-    return row.getObject(column, OffsetDateTime.class).atZoneSameInstant(KOREA).toOffsetDateTime();
+    var at = row.getObject(column, OffsetDateTime.class);
+    return at == null ? null : at.atZoneSameInstant(KOREA).toOffsetDateTime();
   }
 
   public record Entry(long id, long reportId, String productName, Status status, BigDecimal wholesalePrice,
       BigDecimal shippingFee, BigDecimal expectedSellingPrice, BigDecimal profitPerUnit, BigDecimal marginRate,
       BigDecimal score, BigDecimal supplyScore, BigDecimal marketScore, OffsetDateTime createdAt,
-      OffsetDateTime updatedAt, OffsetDateTime statusUpdatedAt) {}
+      OffsetDateTime updatedAt, OffsetDateTime statusUpdatedAt, AnalysisSource source, String productId,
+      String image, String url, String seller, SelectedOption option, BigDecimal currentPrice, BigDecimal stock,
+      BigDecimal savedScore, BigDecimal savedSupply, BigDecimal savedMarket, OffsetDateTime supplyAt,
+      OffsetDateTime marketAt, OffsetDateTime marketPriceAt) {
+    public BigDecimal price() {
+      return currentPrice == null ? wholesalePrice : currentPrice;
+    }
+  }
 }

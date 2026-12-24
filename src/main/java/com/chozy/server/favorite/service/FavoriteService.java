@@ -2,6 +2,7 @@ package com.chozy.server.favorite.service;
 
 import static com.chozy.server.analysis.dto.AnalysisSource.MANUAL;
 
+import com.chozy.server.analysis.dto.AnalysisSource;
 import com.chozy.server.common.error.BusinessException;
 import com.chozy.server.common.error.ErrorCode;
 import com.chozy.server.common.response.Pagination;
@@ -17,6 +18,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -34,8 +36,11 @@ public class FavoriteService {
   private final ReportService reports;
   private final FavoriteRepository favorites;
   private final Clock clock;
+  private final ObjectProvider<FavoriteTracker> tracker;
 
-  public FavoriteService(MemberAccess members, ReportService reports, FavoriteRepository favorites, Clock clock) {
+  public FavoriteService(MemberAccess members, ReportService reports, FavoriteRepository favorites, Clock clock,
+      ObjectProvider<FavoriteTracker> tracker) {
+    this.tracker = tracker;
     this.members = members;
     this.reports = reports;
     this.favorites = favorites;
@@ -46,7 +51,12 @@ public class FavoriteService {
   public RegistrationResult register(AuthenticatedMember member, Register request) {
     long memberId = members.lockCurrent(member).getId();
     var report = reports.detail(member, request.reportId());
-    if (report.source() != MANUAL) throw new BusinessException(ErrorCode.INVALID_INPUT);
+    if (report.source() != MANUAL && (report.product() == null || report.product().productId() == null
+        || report.internalDiagnosis() == null || report.internalDiagnosis().profitability() == null
+        || report.internalDiagnosis().profitability().wholesalePrice() == null
+        || report.internalDiagnosis().profitability().shippingFee() == null)) {
+      throw new BusinessException(ErrorCode.INVALID_INPUT);
+    }
     var existing = favorites.findByReport(memberId, report.reportId());
     var counts = counts(memberId);
     if (existing.isPresent()) {
@@ -76,19 +86,39 @@ public class FavoriteService {
     return new Listing(new LimitedCounts(counts, LIMIT), items, Pagination.of(page, page, size, entries.size()));
   }
 
-  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Detail detail(AuthenticatedMember member, long favoriteId, int periodDays) {
     if (periodDays != 7 && periodDays != 14 && periodDays != 30 && periodDays != 90) {
       throw new BusinessException(ErrorCode.INVALID_INPUT);
     }
-    var entry = owned(members.requireCurrent(member).getId(), favoriteId);
-    var product = new Product(MANUAL, null, entry.productName(), null, null, null, entry.wholesalePrice(),
-        entry.expectedSellingPrice(), entry.shippingFee(), entry.profitPerUnit(), entry.marginRate(), null, null);
-    var score = new ScoreHistory(entry.score(), entry.score(), scoreChange(entry), entry.supplyScore(),
-        entry.supplyScore(), entry.marketScore(), entry.marketScore(), entry.createdAt(), null, null, null,
-        MarketPriceRefreshStatus.UNAVAILABLE);
-    return new Detail(entry.id(), entry.reportId(), entry.status(), product, null, null, score, null,
-        favorites.latestSale(entry.id()).orElse(null), new PurchaseLink(null, false), entry.createdAt(),
+    long memberId = members.requireCurrent(member).getId();
+    var entry = owned(memberId, favoriteId);
+    var refreshStatus = entry.marketPriceAt() == null ? MarketPriceRefreshStatus.UNAVAILABLE
+        : MarketPriceRefreshStatus.UP_TO_DATE;
+    var lastPrice = entry.marketPriceAt() == null ? entry.createdAt() : entry.marketPriceAt();
+    if (lastPrice.isBefore(now().minusHours(24))) {
+      var worker = tracker.getIfAvailable();
+      if (worker != null && worker.refreshPrice(memberId, favoriteId)) {
+        entry = owned(members.requireCurrent(member).getId(), favoriteId);
+        refreshStatus = MarketPriceRefreshStatus.REFRESHED;
+      } else if (worker != null || entry.marketPriceAt() != null) {
+        refreshStatus = MarketPriceRefreshStatus.DEFERRED;
+      }
+    }
+    var product = new Product(entry.source(), entry.productId(), entry.productName(), entry.image(), entry.option(),
+        null, entry.price(), entry.expectedSellingPrice(), entry.shippingFee(), entry.profitPerUnit(),
+        entry.marginRate(), entry.stock(), null);
+    var score = new ScoreHistory(entry.savedScore(), entry.score(), scoreChange(entry), entry.savedSupply(),
+        entry.supplyScore(), entry.savedMarket(), entry.marketScore(), entry.createdAt(), entry.supplyAt(),
+        entry.marketPriceAt(), entry.marketAt(), refreshStatus);
+    var today = now().toLocalDate();
+    var history = entry.source() == MANUAL ? null : FavoriteHistory.build(
+        favorites.history(entry.id(), today.minusDays(89).atStartOfDay(KOREA).toOffsetDateTime()), today, periodDays);
+    var supplier = entry.seller() == null ? null : new Supplier(entry.seller(),
+        entry.source() == AnalysisSource.DOMEME
+            ? "REVIEW_SATISFACTION" : "SUPPLIER_STOCKOUT_RATE", null, null, null, null, null, null);
+    return new Detail(entry.id(), entry.reportId(), entry.status(), product,
+        history == null ? null : history.prices(), history == null ? null : history.stock(), score, supplier,
+        favorites.latestSale(entry.id()).orElse(null), new PurchaseLink(entry.url(), false), entry.createdAt(),
         entry.updatedAt());
   }
 
@@ -106,7 +136,7 @@ public class FavoriteService {
     var entry = owned(memberId, favoriteId);
     var now = now();
     long id = favorites.recordSale(entry, result, now);
-    return new SalesResult(id, entry.id(), entry.reportId(), MANUAL, null, result, entry.score(),
+    return new SalesResult(id, entry.id(), entry.reportId(), entry.source(), entry.productId(), result, entry.score(),
         entry.supplyScore(), entry.marketScore(), now);
   }
 
@@ -136,19 +166,19 @@ public class FavoriteService {
   }
 
   private static Registration registration(Entry entry, Status status, long count) {
-    return new Registration(entry.id(), entry.reportId(), MANUAL, null, entry.productName(), status, null,
-        entry.score(), entry.wholesalePrice(), entry.createdAt(), count, LIMIT);
+    return new Registration(entry.id(), entry.reportId(), entry.source(), entry.productId(), entry.productName(), status,
+        entry.option(), entry.savedScore(), entry.wholesalePrice(), entry.createdAt(), count, LIMIT);
   }
 
   private static Item item(Entry entry) {
-    return new Item(entry.id(), entry.reportId(), MANUAL, null, entry.productName(), null, MANUAL_SUPPLIER,
-        entry.status(), null, null, entry.wholesalePrice(), null, entry.score(), scoreChange(entry),
+    return new Item(entry.id(), entry.reportId(), entry.source(), entry.productId(), entry.productName(), entry.image(),
+        entry.source() == MANUAL ? MANUAL_SUPPLIER : entry.seller(),
+        entry.status(), entry.option(), null, entry.price(), entry.stock(), entry.score(), scoreChange(entry),
         entry.profitPerUnit(), entry.marginRate(), entry.createdAt(), entry.updatedAt());
   }
 
   private static BigDecimal scoreChange(Entry entry) {
-    // There is no independent market refresh for manual reports yet.
-    return entry.score() == null ? null : BigDecimal.ZERO;
+    return entry.score() == null || entry.savedScore() == null ? null : entry.score().subtract(entry.savedScore());
   }
 
   public record RegistrationResult(boolean created, Registration data) {}

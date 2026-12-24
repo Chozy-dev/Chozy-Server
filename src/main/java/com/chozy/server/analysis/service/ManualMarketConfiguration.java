@@ -7,6 +7,7 @@ import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Properties;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -26,7 +27,7 @@ import org.springframework.web.client.RestClient;
 @EnableConfigurationProperties(ManualMarketConfiguration.Settings.class)
 class ManualMarketConfiguration {
   @Bean
-  ManualAnalysisEngine marketAnalysisEngine(Settings settings, ObjectMapper mapper, Clock clock, Environment environment) {
+  MarketApiClient marketApiClient(Settings settings, ObjectMapper mapper, Clock clock, Environment environment) {
     var source = new DriverManagerDataSource(
         settings.budgetDbUrl(), settings.budgetDbUsername(), settings.budgetDbPassword());
     var jdbcOptions = new Properties();
@@ -41,10 +42,20 @@ class ManualMarketConfiguration {
         .followRedirects(HttpClient.Redirect.NEVER).build();
     var factory = new JdkClientHttpRequestFactory(http);
     factory.setReadTimeout(Duration.ofSeconds(8));
-    var client = new MarketApiClient(RestClient.builder().requestFactory(factory).build(), mapper, jdbc, clock,
+    return new MarketApiClient(RestClient.builder().requestFactory(factory).build(), mapper, jdbc, clock,
         settings.coupangAccount(), settings.naverAccount(), settings.coupangAccessKey(), settings.coupangSecretKey(),
         settings.adKey(), settings.adSecret(), settings.adCustomerId(), settings.hubId(), settings.hubKey(),
         environment.matchesProfiles("prod"));
+  }
+
+  @Bean
+  @ConditionalOnProperty(name = "app.analysis.market.verify-on-startup", havingValue = "true")
+  ApplicationRunner marketCheck(MarketApiClient client, Environment environment) {
+    return args -> client.verifyPolicies(environment.getProperty("app.screening.enabled", Boolean.class, false));
+  }
+
+  @Bean
+  MarketManualAnalysisEngine marketAnalysisEngine(MarketApiClient client, ObjectMapper mapper, Clock clock) {
     return new MarketManualAnalysisEngine(client, mapper, clock);
   }
 

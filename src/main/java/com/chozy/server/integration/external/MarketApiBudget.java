@@ -25,6 +25,29 @@ final class MarketApiBudget {
     this.requireSharedPolicy = requireSharedPolicy;
   }
 
+  void verify(String account, String api, String parent) {
+    var ready = jdbc.queryForObject("""
+        SELECT EXISTS (
+            SELECT 1 FROM public.api_budget_policy
+            WHERE account=? AND api=? AND shared_api IS NOT DISTINCT FROM ?
+              AND platform_integrated AND NOT blocked AND limits <> '{}'::jsonb
+        ) AND has_function_privilege(to_regprocedure('public.reserve_api_call(text,text,boolean)'), 'EXECUTE')
+          AND has_function_privilege(to_regprocedure('public.block_api_account(text,text)'), 'EXECUTE')
+        """, Boolean.class, account, api, parent);
+    if (!Boolean.TRUE.equals(ready)) throw new IllegalStateException("Unavailable shared policy: " + api);
+  }
+
+  // Leave the rest of today's shared HUB allowance to analyses and scheduled collection.
+  boolean screeningTrendAvailable(String account) {
+    return Boolean.TRUE.equals(jdbc.queryForObject("""
+        SELECT coalesce(bool_and(coalesce(u.reserved, 0) + 1 <= (p.limits->>'day')::numeric * 0.60), false)
+          FROM public.api_budget_policy p
+          LEFT JOIN public.api_budget_usage u ON u.account=p.account AND u.api=p.api AND u.kind='day'
+            AND u.period_start=date_trunc('day', now() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul'
+         WHERE p.account=? AND p.api IN ('trend','hub') AND p.limits->>'day' IS NOT NULL
+        """, Boolean.class, account));
+  }
+
   void reserve(String account, String api) {
     String result = null;
     for (int attempt = 0; attempt < 3; attempt++) {
@@ -37,7 +60,7 @@ final class MarketApiBudget {
         }
       }
       if (requireSharedPolicy) {
-        String parent = "trend".equals(api) ? "hub" : null;
+        String parent = ("trend".equals(api) || "shopping".equals(api)) ? "hub" : null;
         result = jdbc.queryForObject(RESERVATION_GUARD + REQUIRE_SHARED_POLICY + RESERVE,
             String.class, account, api, parent, account, api);
       } else {
