@@ -2,7 +2,7 @@
 
 ## 문서와 설정의 역할
 
-실행·IntelliJ·환경변수·빌드 방법은 [README](../README.md)를 따른다. 이 문서는 아키텍처와 개발 규칙을 관리한다. 현재 진척과 다음 작업은 [CONTEXT](CONTEXT.md)에 기록한다. 작업별 결과는 Git에서 제외한 `temp.md`에 최신 내용으로 덮어쓴다.
+실행·IntelliJ·환경변수·빌드 방법은 [README](../README.md)를 따른다. 배포 순서와 복구 기준은 [배포 체크리스트](DEPLOYMENT.md)에 둔다. 이 문서는 아키텍처와 개발 규칙을 관리한다. 현재 진척과 다음 작업은 [CONTEXT](CONTEXT.md)에 기록한다. 작업별 결과는 Git에서 제외한 `temp.md`에 최신 내용으로 덮어쓴다.
 
 설정은 `application.yml`을 공통값으로, `application-{profile}.yml`을 환경 차이로 관리한다. 비밀값은 환경변수로 주입하며 `.env` 자동 로드를 가정하지 않는다. 기본/일반 테스트 환경은 DB 없이 실행한다. DB 접속은 격리 개발용 `dbdev` 또는 별도 검토한 `database/prod`에서 활성화한다.
 
