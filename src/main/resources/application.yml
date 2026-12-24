@@ -9,6 +9,17 @@ spring:
   autoconfigure:
     exclude:
       - org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+  mail:
+    properties:
+      mail.smtp:
+        connectiontimeout: 4000
+        timeout: 6000
+        writetimeout: 6000
+        auth: true
+        starttls:
+          enable: true
+          required: true
+        ssl.checkserveridentity: true
   jpa:
     open-in-view: false
     hibernate:
@@ -46,6 +57,7 @@ springdoc:
     persist-authorization: false
 app:
   home:
+    verify-on-startup: ${APP_HOME_VERIFY_ON_STARTUP:false}
     recommendations:
       enabled: ${APP_HOME_RECOMMENDATIONS_ENABLED:false}
       db-url: ${CHOZY_RECOMMENDATIONS_DB_URL:}
@@ -56,9 +68,22 @@ app:
       db-url: ${CHOZY_HOME_MARKET_DB_URL:}
       db-username: ${CHOZY_HOME_MARKET_DB_USERNAME:}
       db-password: ${CHOZY_HOME_MARKET_DB_PASSWORD:}
+  favorites:
+    tracking: ${APP_FAVORITES_TRACKING:false}
+    market-refresh: ${APP_FAVORITES_MARKET_REFRESH:false}
+    email: ${APP_FAVORITES_EMAIL:false}
+    sender: ${CHOZY_MAIL_FROM:}
+  screening:
+    enabled: ${APP_SCREENING_ENABLED:false}
   analysis:
+    catalog:
+      enabled: ${APP_ANALYSIS_CATALOG_ENABLED:false}
+      db-url: ${CHOZY_CATALOG_DB_URL:}
+      db-username: ${CHOZY_CATALOG_DB_USERNAME:}
+      db-password: ${CHOZY_CATALOG_DB_PASSWORD:}
     market:
       enabled: ${APP_ANALYSIS_MARKET_ENABLED:false}
+      verify-on-startup: ${APP_MARKET_VERIFY_ON_STARTUP:false}
       budget-db-url: ${CHOZY_MARKET_BUDGET_DB_URL:}
       budget-db-username: ${CHOZY_MARKET_BUDGET_DB_USERNAME:}
       budget-db-password: ${CHOZY_MARKET_BUDGET_DB_PASSWORD:}

@@ -10,7 +10,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 class ManualMarketConfigurationTest {
   private final ApplicationContextRunner context = new ApplicationContextRunner()
       .withInitializer(application -> application.getEnvironment().setActiveProfiles("dbdev"))
-      .withUserConfiguration(ManualMarketConfiguration.class)
+      .withUserConfiguration(ManualMarketConfiguration.class, CollectorCatalogConfiguration.class)
       .withBean(ObjectMapper.class, ObjectMapper::new)
       .withBean(Clock.class, Clock::systemUTC);
 
@@ -24,6 +24,10 @@ class ManualMarketConfigurationTest {
   @Test
   void registersEngineWithCompleteSettingsWithoutConnectingAtStartup() {
     context.withPropertyValues(
+        "app.analysis.catalog.enabled=true",
+        "app.analysis.catalog.db-url=jdbc:postgresql://127.0.0.1:1/fixture",
+        "app.analysis.catalog.db-username=reader",
+        "app.analysis.catalog.db-password=fixture",
         "app.analysis.market.enabled=true",
         "app.analysis.market.budget-db-url=jdbc:postgresql://127.0.0.1:1/fixture",
         "app.analysis.market.budget-db-username=fixture",
@@ -37,6 +41,8 @@ class ManualMarketConfigurationTest {
         "app.analysis.market.ad-customer-id=fixture",
         "app.analysis.market.hub-id=fixture",
         "app.analysis.market.hub-key=fixture")
-        .run(application -> assertThat(application).hasSingleBean(ManualAnalysisEngine.class));
+        .run(application -> assertThat(application).hasSingleBean(ManualAnalysisEngine.class)
+            .hasSingleBean(UrlProductCatalog.class).hasSingleBean(UrlAnalysisEngine.class)
+            .hasSingleBean(com.chozy.server.report.service.ReportInputDataProvider.class));
   }
 }

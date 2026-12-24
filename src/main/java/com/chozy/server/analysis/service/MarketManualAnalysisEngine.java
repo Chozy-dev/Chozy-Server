@@ -1,7 +1,11 @@
 package com.chozy.server.analysis.service;
 
 import com.chozy.server.analysis.dto.ManualAnalysisInput;
+import com.chozy.server.common.error.BusinessException;
+import com.chozy.server.common.error.ErrorCode;
 import com.chozy.server.integration.external.MarketApiClient;
+import com.chozy.server.report.dto.ReportDetail;
+import com.chozy.server.report.service.ReportInputDataProvider;
 import com.chozy.server.report.service.ReportRecalculator;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -18,7 +22,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.IntConsumer;
 
-final class MarketManualAnalysisEngine implements ManualAnalysisEngine {
+final class MarketManualAnalysisEngine implements ManualAnalysisEngine, ReportInputDataProvider, TrackedMarket {
   private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
   private static final int ANALYSIS_KEYWORD_STEP = 4;
   private static final int MARKET_DATA_STEP = 5;
@@ -39,6 +43,20 @@ final class MarketManualAnalysisEngine implements ManualAnalysisEngine {
 
   @Override
   public Result analyze(long analysisId, ManualAnalysisInput input, IntConsumer progress) {
+    return analyze(input, progress, false);
+  }
+
+  @Override
+  public BigDecimal price(String name, BigDecimal shipping) {
+    return CoupangMarketPrice.analyze(client.products(name), name, shipping).marketPrice();
+  }
+
+  @Override
+  public Result track(ManualAnalysisInput input) {
+    return analyze(input, step -> {}, true);
+  }
+
+  private Result analyze(ManualAnalysisInput input, IntConsumer progress, boolean exactKeyword) {
     var report = mapper.createObjectNode();
     var summary = report.putObject("summary");
     var external = report.putObject("externalDiagnosis");
@@ -47,15 +65,20 @@ final class MarketManualAnalysisEngine implements ManualAnalysisEngine {
     String original = input.keyword() == null ? input.productName() : input.keyword();
     progress.accept(ANALYSIS_KEYWORD_STEP);
     var keywords = keywords(client.keywords(original));
-    var selected = select(original, input.productName(), keywords);
-    String keyword = selected == null ? original : selected.name();
+    var selected = exactKeyword ? keywords.stream().filter(k -> normalize(k.name()).equals(normalize(original)))
+        .findFirst().orElseThrow(() -> new IllegalStateException("Missing requested keyword"))
+        : select(original, input.productName(), keywords);
+    if (exactKeyword && (selected.volume() == null || selected.competition() == null)) {
+      throw new IllegalStateException("Incomplete keyword metrics");
+    }
+    String keyword = selected == null || exactKeyword ? original : selected.name();
     external.put("originalKeyword", original).put("keyword", keyword);
     if (!normalize(original).equals(normalize(keyword))) {
       external.put("keywordChangeReason", "원래 키워드의 검색 데이터가 부족해 상품명과 관련된 키워드로 분석했어요.");
     }
     if (selected != null) {
       external.put("monthlySearchCount", selected.volume()).put("competitionLevel", selected.competition())
-          .put("averageAdDepth", selected.adDepth()).put("isSearchCountEstimated", false);
+          .put("averageAdDepth", selected.adDepth()).put("isSearchCountEstimated", selected.estimated());
     }
 
     progress.accept(MARKET_DATA_STEP);
@@ -69,6 +92,7 @@ final class MarketManualAnalysisEngine implements ManualAnalysisEngine {
         rows = client.products(marketQuery);
       }
     } catch (MarketApiClient.CoupangSearchUnavailable ex) {
+      if (exactKeyword) throw ex;
       searchFailed = true;
       rows = mapper.createArrayNode();
     }
@@ -120,13 +144,58 @@ final class MarketManualAnalysisEngine implements ManualAnalysisEngine {
     return new Result(report, exempt);
   }
 
+  @Override
+  public void refresh(ReportDetail current, ObjectNode draft, Changes changes) {
+    try {
+      var costs = current.internalDiagnosis().profitability();
+      var selected = current.product().selectedOption();
+      String label = changes.option() != null ? changes.option().optionName()
+          : selected == null ? null : selected.optionName();
+      String keyword = changes.keyword() == null ? current.externalDiagnosis().keyword() : changes.keyword();
+      var input = new ManualAnalysisInput(comparisonName(current.product().productName(), label),
+          changes.option() == null ? costs.wholesalePrice() : changes.option().price(),
+          changes.shippingFee() == null ? costs.shippingFee() : changes.shippingFee(),
+          costs.hasPricePolicy(), costs.minimumSellingPrice(), keyword);
+      var refreshed = analyze(input, step -> {}, true);
+      if (refreshed.dataLabQuotaExhausted()) throw new IllegalStateException("Incomplete refresh");
+      var fresh = refreshed.snapshot();
+      draft.set("externalDiagnosis", fresh.get("externalDiagnosis"));
+      draft.withObjectProperty("internalDiagnosis").withObjectProperty("profitability")
+          .set("marketPrice", fresh.at("/internalDiagnosis/profitability/marketPrice"));
+      var strategy = draft.withObjectProperty("investmentStrategy");
+      for (var key : List.of("priceCompetitiveness", "platformComparison")) {
+        strategy.set(key, fresh.path("investmentStrategy").get(key));
+      }
+      var previous = draft.path("unavailableFeatures");
+      var features = draft.putArray("unavailableFeatures");
+      previous.forEach(item -> {
+        if (!"MARKET_TREND".equals(item.asText())) features.add(item);
+      });
+      if (changes.option() != null) {
+        MarketUrlAnalysisEngine.updateStock(draft, changes.option().stockQuantity());
+        if (changes.shippingFee() != null) {
+          draft.withObjectProperty("internalDiagnosis").withObjectProperty("profitability")
+              .put("shippingFee", changes.shippingFee()).put("shippingPaymentType", changes.shippingPayment());
+        }
+      }
+    } catch (RuntimeException ex) {
+      throw new BusinessException(ErrorCode.REPORT_RECALCULATION_UNAVAILABLE);
+    }
+  }
+
+  static String comparisonName(String name, String option) {
+    return option == null || option.isBlank() || name.contains(option) ? name : name + " " + option;
+  }
+
   private static List<Keyword> keywords(JsonNode rows) {
     var keywords = new ArrayList<Keyword>();
     for (var row : rows) {
       var name = row.path("relKeyword").asText("");
       if (name.isBlank()) continue;
-      var pc = searchVolume(row.path("monthlyPcQcCnt"));
-      var mobile = searchVolume(row.path("monthlyMobileQcCnt"));
+      boolean pcHidden = suppressed(row.path("monthlyPcQcCnt"));
+      boolean mobileHidden = suppressed(row.path("monthlyMobileQcCnt"));
+      var pc = pcHidden ? BigDecimal.valueOf(5) : searchVolume(row.path("monthlyPcQcCnt"));
+      var mobile = mobileHidden ? BigDecimal.valueOf(5) : searchVolume(row.path("monthlyMobileQcCnt"));
       var volume = pc == null || mobile == null ? null : pc.add(mobile);
       String competition = switch (row.path("compIdx").asText("")) {
         case "낮음" -> "LOW";
@@ -135,9 +204,13 @@ final class MarketManualAnalysisEngine implements ManualAnalysisEngine {
         default -> null;
       };
       var depth = row.path("plAvgDepth");
-      keywords.add(new Keyword(name, volume, competition, searchVolume(depth)));
+      keywords.add(new Keyword(name, volume, competition, searchVolume(depth), pcHidden || mobileHidden));
     }
     return keywords;
+  }
+
+  private static boolean suppressed(JsonNode node) {
+    return node.asText("").replace(" ", "").equals("<10");
   }
 
   private static BigDecimal searchVolume(JsonNode node) {
@@ -170,7 +243,7 @@ final class MarketManualAnalysisEngine implements ManualAnalysisEngine {
     return value.replaceAll("(?U)[\\s,]+", "").toLowerCase(Locale.ROOT);
   }
 
-  private record Keyword(String name, BigDecimal volume, String competition, BigDecimal adDepth) {
+  private record Keyword(String name, BigDecimal volume, String competition, BigDecimal adDepth, boolean estimated) {
     boolean enough() {
       return volume != null && volume.compareTo(BigDecimal.valueOf(1000)) >= 0;
     }

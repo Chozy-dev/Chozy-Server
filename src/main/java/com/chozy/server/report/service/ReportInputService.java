@@ -1,7 +1,6 @@
 package com.chozy.server.report.service;
 
 import com.chozy.server.analysis.dto.AnalysisSource;
-import com.chozy.server.analysis.dto.UrlAnalyses.Option;
 import com.chozy.server.analysis.service.UrlProductCatalog;
 import com.chozy.server.common.error.BusinessException;
 import com.chozy.server.common.error.ErrorCode;
@@ -84,10 +83,11 @@ public class ReportInputService {
     boolean refreshed = keywordChanged || optionChanged;
     var originalMarket = draft.path("externalDiagnosis").deepCopy();
     if (refreshed) {
-      var option = optionChanged ? option(current, optionId) : null;
+      var changes = changes(current, keywordChanged ? keyword : null, optionChanged ? optionId : null);
+      var option = changes.option();
       var provider = providers.getIfAvailable();
       if (provider == null) throw unavailable();
-      provider.refresh(current, draft, new ReportInputDataProvider.Changes(keywordChanged ? keyword : null, option));
+      provider.refresh(current, draft, changes);
       if (keywordChanged) draft.withObjectProperty("externalDiagnosis").put("keyword", keyword);
       if (optionChanged) {
         draft.withObjectProperty("product").putObject("selectedOption")
@@ -139,14 +139,16 @@ public class ReportInputService {
         .findFirst().orElseThrow(ReportInputService::invalid);
   }
 
-  private Option option(ReportDetail report, String optionId) {
+  private ReportInputDataProvider.Changes changes(ReportDetail report, String keyword, String optionId) {
+    if (optionId == null) return new ReportInputDataProvider.Changes(keyword, null);
     if (report.product() == null || report.product().productId() == null) throw invalid();
     var catalog = catalogs.getIfAvailable();
     if (catalog == null) throw unavailable();
     try {
-      return catalog.find(report.source(), report.product().productId()).stream()
-          .flatMap(product -> product.options().stream()).filter(option -> option.optionId().equals(optionId))
+      var product = catalog.find(report.source(), report.product().productId()).orElseThrow(ReportInputService::invalid);
+      var option = product.options().stream().filter(item -> item.optionId().equals(optionId))
           .findFirst().orElseThrow(ReportInputService::invalid);
+      return new ReportInputDataProvider.Changes(keyword, option, product.shippingFee(), product.shippingPayment());
     } catch (BusinessException ex) {
       if (ex.errorCode() == ErrorCode.URL_ANALYSIS_UNAVAILABLE) throw unavailable();
       throw ex;

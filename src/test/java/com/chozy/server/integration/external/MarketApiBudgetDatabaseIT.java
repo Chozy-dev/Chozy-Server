@@ -84,6 +84,29 @@ class MarketApiBudgetDatabaseIT {
       assertThat(production.trend("lantern", date, date.plusDays(1), "date").isArray()).isTrue();
       assertThat(admin.queryForObject("SELECT last_value FROM public.reservations", Long.class)).isEqualTo(2L);
       productionProvider.verify();
+      admin.execute("""
+          ALTER TABLE public.api_budget_policy ADD COLUMN limits jsonb DEFAULT '{"day":100}',
+            ADD COLUMN platform_integrated boolean DEFAULT true, ADD COLUMN blocked boolean DEFAULT false
+          """);
+      admin.execute("""
+          CREATE TABLE public.api_budget_usage(account text, api text, kind text, period_start timestamptz, reserved bigint)
+          """);
+      admin.execute("GRANT SELECT ON public.api_budget_usage TO budget_client");
+      admin.execute("""
+          INSERT INTO public.api_budget_policy(account,api,shared_api) VALUES
+          ('naver','hub',null), ('naver','ad',null), ('coupang','default',null)
+          """);
+      assertThatThrownBy(() -> production.verifyPolicies(true)).hasMessageContaining("shopping");
+      admin.execute("INSERT INTO public.api_budget_policy(account,api,shared_api) VALUES ('naver','shopping','hub')");
+      production.verifyPolicies(true);
+      var guard = new MarketApiBudget(budget, true);
+      assertThat(guard.screeningTrendAvailable("naver")).isTrue();
+      admin.execute("""
+          INSERT INTO public.api_budget_usage VALUES
+          ('naver','hub','day',date_trunc('day', now() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul',60)
+          """);
+      assertThat(guard.screeningTrendAvailable("naver")).isFalse();
+      assertThat(admin.queryForObject("SELECT last_value FROM public.reservations", Long.class)).isEqualTo(2L);
     }
   }
 }

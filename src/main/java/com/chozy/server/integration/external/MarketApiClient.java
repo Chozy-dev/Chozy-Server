@@ -68,6 +68,17 @@ public final class MarketApiClient {
     this.hubKey = hubKey;
   }
 
+  public void verifyPolicies(boolean screening) {
+    budget.verify(coupangAccount, "default", null);
+    budget.verify(naverAccount, "ad", null);
+    budget.verify(naverAccount, "trend", "hub");
+    budget.verify(naverAccount, "hub", null);
+    if (screening) {
+      budget.verify(naverAccount, "shopping", "hub");
+      budget.screeningTrendAvailable(naverAccount);
+    }
+  }
+
   public JsonNode products(String keyword) {
     return cached("products:" + keyword, () -> {
       budget.reserve(coupangAccount, "default");
@@ -92,6 +103,17 @@ public final class MarketApiClient {
   public JsonNode keywords(String keyword) {
     String hint = keyword.replaceAll("(?U)[\\s,]+", "");
     if (hint.isEmpty()) return JsonNodeFactory.instance.arrayNode();
+    return keywordHints(hint);
+  }
+
+  public JsonNode keywordBatch(List<String> hints) {
+    if (hints.isEmpty() || hints.size() > 5 || hints.stream().anyMatch(h -> h.isBlank() || h.contains(","))) {
+      throw new IllegalArgumentException("Invalid keyword batch");
+    }
+    return keywordHints(String.join(",", hints));
+  }
+
+  private JsonNode keywordHints(String hint) {
     return cached("keywords:" + hint, () -> {
       budget.reserve(naverAccount, "ad");
       String timestamp = Long.toString(clock.millis());
@@ -106,17 +128,45 @@ public final class MarketApiClient {
 
   public JsonNode trend(String keyword, LocalDate start, LocalDate end, String unit) {
     return cached("trend:" + unit + ":" + start + ":" + end + ":" + keyword, () -> {
-      budget.reserve(naverAccount, "trend");
       var payload = Map.of("startDate", start.toString(), "endDate", end.toString(), "timeUnit", unit,
           "keywordGroups", List.of(Map.of("groupName", keyword, "keywords", List.of(keyword))));
-      var response = request(http.post().uri("https://naverapihub.apigw.ntruss.com/search-trend/v1/search")
-          .header("X-NCP-APIGW-API-KEY-ID", hubId).header("X-NCP-APIGW-API-KEY", hubKey)
-          .contentType(MediaType.APPLICATION_JSON).body(payload), naverAccount, "trend");
-      var results = requireArray(response.path("results"));
+      var results = hub("trend", "/search-trend/v1/search", payload);
       if (results.size() != 1) throw new IllegalStateException("Invalid DataLab group response");
       return requireArray(results.get(0).path("data"));
     });
   }
+
+  public JsonNode screeningTrends(List<String> keywords, LocalDate end) {
+    if (keywords.isEmpty() || keywords.size() > 5) throw new IllegalArgumentException("Invalid trend batch");
+    var groups = keywords.stream().map(k -> Map.of("groupName", k, "keywords", List.of(k))).toList();
+    return cached("screen:" + end + ":" + mapper.valueToTree(keywords), () -> {
+      if (!budget.screeningTrendAvailable(naverAccount)) throw new ScreeningTrendLimit();
+      return hub("trend", "/search-trend/v1/search", Map.of("keywordGroups", groups,
+          "startDate", end.minusYears(1).minusDays(27).toString(), "endDate", end.toString(), "timeUnit", "date"));
+    });
+  }
+
+  public JsonNode shopping(String keyword, String category, LocalDate end) {
+    return cached("shopping:" + end + ":" + category + ":" + keyword, () -> {
+      var results = hub("shopping", "/shopping/v1/category/keywords", Map.of("category", category,
+          "keyword", List.of(Map.of("name", keyword, "param", List.of(keyword))),
+          "startDate", end.minusYears(1).minusDays(27).toString(), "endDate", end.toString(), "timeUnit", "date"));
+      if (results.size() != 1 || !keyword.equals(results.get(0).path("title").asText())) {
+        throw new ProviderResponseException("Invalid shopping group");
+      }
+      return requireArray(results.get(0).path("data"));
+    });
+  }
+
+  private JsonNode hub(String api, String path, Map<String, ?> body) {
+    budget.reserve(naverAccount, api);
+    var response = request(http.post().uri("https://naverapihub.apigw.ntruss.com" + path)
+        .header("X-NCP-APIGW-API-KEY-ID", hubId).header("X-NCP-APIGW-API-KEY", hubKey)
+        .contentType(MediaType.APPLICATION_JSON).body(body), naverAccount, api);
+    return requireArray(response.path("results"));
+  }
+
+  public static final class ScreeningTrendLimit extends RuntimeException {}
 
   private JsonNode request(RestClient.RequestHeadersSpec<?> request, String account, String api) {
     return request.exchange((sent, response) -> {

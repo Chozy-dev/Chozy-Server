@@ -27,6 +27,19 @@ public final class ReportRecalculator {
     apply(draft, expectedPrice, category, cpc, recalculate, marketChanged, manual, wholesale, shipping, minimum);
   }
 
+  public record TrackedValues(BigDecimal profit, BigDecimal margin, BigDecimal score, BigDecimal supplyScore) {}
+
+  public static TrackedValues track(BigDecimal cost, BigDecimal shipping, BigDecimal fee, BigDecimal selling,
+      BigDecimal marketScore) {
+    var profit = new Costs(cost, shipping, fee).profitAt(selling);
+    var margin = percent(profit, selling);
+    if (margin == null) return new TrackedValues(profit, null, null, null);
+    var draft = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+    var summary = draft.putObject("summary").put("marketConditionScore", marketScore);
+    ReportScoring.recalculateScore(draft, ReportScoring.profitabilityScore(margin), margin, selling, fee, true, false);
+    return new TrackedValues(profit, margin, decimal(summary.path("score")), decimal(summary.path("supplyConditionScore")));
+  }
+
   public static void initializeManual(ObjectNode draft, ManualAnalysisInput input) {
     apply(draft, null, null, null, true, true, true,
         input.wholesalePrice(), input.shippingFee(), input.minimumSellingPrice());

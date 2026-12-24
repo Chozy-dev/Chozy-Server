@@ -4,6 +4,25 @@
 
 현재 진척과 다음 작업은 [서버 현황](docs/CONTEXT.md)에서 확인할 수 있습니다. 기본 실행과 테스트에는 PostgreSQL이나 외부 API가 필요하지 않습니다.
 
+## 후속 개발 예정
+
+휴대폰 본인인증(DI 확인)과 카카오·네이버 소셜 로그인은 후속 단계에서 구현할 예정입니다. 현재 일반 회원가입은 개발·테스트용이며 운영 환경(`prod`)에서는 차단됩니다.
+
+## 운영 연동 설정
+
+이번 버전은 관심상품 조회에도 **Spring DB V13**이 필요합니다. 운영에서는 배포 전에 별도 계정으로 적용합니다. 애플리케이션 시작 시 자동 적용하지 않습니다. 아래 기능은 기본적으로 꺼져 있습니다. 비밀값은 서버 환경변수로 주입합니다. [환경변수 예시](.env.example)와 [검증 순서](docs/API_TESTING.md#배포-후보-검증)를 참고하세요.
+
+| 기능 | 활성화할 환경변수 | 필요한 연결 |
+| --- | --- | --- |
+| 홈 추천·시장 조회 | `APP_HOME_RECOMMENDATIONS_ENABLED`, `APP_HOME_MARKET_PUBLICATIONS_ENABLED` | Collector 완료 발행본 읽기 |
+| URL 판별 | `APP_ANALYSIS_CATALOG_ENABLED` | Collector V2 전용 조회 계정 |
+| 직접 입력·리포트 갱신 | `APP_ANALYSIS_MARKET_ENABLED` | 공동 예산 DB 및 쿠팡·네이버 키 |
+| URL 분석·옵션 변경 | 위 카탈로그와 시장 분석 모두 | 확인된 옵션 가격과 배송비 |
+| 키워드·쇼핑 반응 | 시장 분석과 `APP_SCREENING_ENABLED` | 네이버 광고·트렌드·쇼핑 정책 |
+| 관심상품 추적 | `APP_FAVORITES_TRACKING` | 카탈로그 또는 별도 시장 갱신 설정 |
+| 관심상품 시장 갱신 | 추적과 `APP_FAVORITES_MARKET_REFRESH` | 시장 분석과 공동 예산 |
+| 이메일 발송 | 추적과 `APP_FAVORITES_EMAIL` | STARTTLS SMTP 계정과 발신 주소 |
+
 ## 기술 환경
 
 | 항목 | 버전/구성 |

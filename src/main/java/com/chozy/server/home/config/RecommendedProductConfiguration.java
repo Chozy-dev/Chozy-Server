@@ -26,7 +26,7 @@ class RecommendedProductConfiguration {
     var options = new Properties();
     options.setProperty("connectTimeout", "4");
     options.setProperty("socketTimeout", "6");
-    options.setProperty("options", "-c statement_timeout=4000");
+    options.setProperty("options", "-c default_transaction_read_only=on -c statement_timeout=4000");
     source.setConnectionProperties(options);
     var jdbc = new JdbcTemplate(source);
     jdbc.setQueryTimeout(5);

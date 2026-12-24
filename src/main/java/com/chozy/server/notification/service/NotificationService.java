@@ -110,7 +110,7 @@ public class NotificationService {
     return new ReadAllResult(updated, notifications.count(memberId, false));
   }
 
-  private NotificationSettings currentSettings(long memberId) {
+  public NotificationSettings currentSettings(long memberId) {
     return settings.find(memberId).orElse(DEFAULTS);
   }
 
