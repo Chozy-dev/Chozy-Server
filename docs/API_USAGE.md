@@ -1,6 +1,6 @@
 # 기능별 API 호출량과 외부 한도
 
-기준일 2026-11-27. Spring의 REST 요청과 공급사에 보내는 HTTP 요청을 따로 센다. 표의 기본 호출량은 캐시가 비어 있고 재시도 없이 필요한 조회를 완료하는 경우다. Collector의 수집·점수·발행 비용은 홈 화면 요청에 다시 발생하지 않는다.
+외부 한도 조사 기준일은 2026-11-27이다. 배포 전에는 [공동 예산과 계정 설정](DEPLOYMENT.md#2-기능을-켜기-전)을 확인한다. Spring의 REST 요청과 공급사에 보내는 HTTP 요청을 따로 센다. 표의 기본 호출량은 캐시가 비어 있고 재시도 없이 필요한 조회를 완료하는 경우다. Collector의 수집·점수·발행 비용은 홈 화면 요청에 다시 발생하지 않는다.
 
 [서비스 기획설명서](references/Chozy_서비스_기획설명서.pdf) §3~7·§9~10, 양 저장소의 `docs/references/` API 명세, [Collector 설계서 §7.2](https://github.com/Chozy-dev/Chozy-DataCollector/blob/main/docs/references/Chozy_DataCollector_설계서_실측반영_20261119.md#72-기획서에-적힌-한도와-유의사항), 현재 컨트롤러·클라이언트·수집 코드를 대조했다.
 
