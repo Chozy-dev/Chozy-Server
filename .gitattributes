@@ -6,7 +6,6 @@
 /.gitignore text eol=lf
 /.env.example text eol=lf
 /README.md text eol=lf
-/AGENTS.md text eol=lf
 /docs/BACKEND.md text eol=lf
 /src/**/*.java text eol=lf
 /src/**/*.yml text eol=lf
