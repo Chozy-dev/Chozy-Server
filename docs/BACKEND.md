@@ -43,7 +43,9 @@ CORS는 `CORS_ALLOWED_ORIGINS`에 정확한 HTTP(S) origin을 쉼표로 설정�
 
 공개 업무 경로는 HTTP 메서드와 정확한 경로로 허용한다. 나머지 업무 경로는 인증이 필요하다. `common.security.JwtAuthenticationFilter`는 Bearer Access Token의 서명과 만료를 확인한 뒤 회원의 현재 자격 증명 버전을 검증한다. `@AuthenticationPrincipal AuthenticatedMember`에서 회원 ID를 얻고 Service에서 자원 소유권을 검증한다. 잘못된 Authorization은 공개 API에서도 오류를 반환한다. 회원 인증이 필요한 경로는 OpenAPI에 bearerAuth를 표시한다. offline/dev는 DB 의존 업무 빈 없이 기동한다.
 
-OpenAPI 3.1은 MVC 매핑과 실제 DTO에서 요청·성공 스키마를 생성한다. `@OpenApiContract`는 공통 오류와 API별 오류를 문서에 추가하고 기존 `ErrorCode`에서 예시를 생성한다. `dbdev`는 업무 API 문서, `dev`는 DB 없는 공통 문서를 공개한다. `offline/database/prod`는 기본 비활성이다. Swagger UI 인증은 현재 페이지에서만 유지한다. 접속·프론트엔드 설정은 [API 테스트](API_TESTING.md#swagger에서-개발-api-테스트)를 따른다.
+OpenAPI 3.1은 MVC 매핑과 실제 DTO에서 요청·성공 스키마를 생성한다. `@OpenApiContract`는 공통 오류와 API별 오류를 문서에 추가하고 기존 `ErrorCode`에서 예시를 생성한다. `dbdev`는 업무 API 문서, `dev`는 DB 없는 공통 문서를 공개한다. `offline/database/prod`는 기본 비활성이다. `prod`에서는 문서 익명 공개와 요청 제한 해제를 거부한다. Swagger UI 인증은 현재 페이지에서만 유지한다. 접속·프론트엔드 설정은 [API 테스트](API_TESTING.md#swagger에서-개발-api-테스트)를 따른다.
+
+MVC 요청은 JSON 본문과 명시한 파라미터를 사용한다. 전역 `@InitBinder`에서 선언적 바인딩을 사용하고 중첩 경로 자동 확장을 끈다. 새 폼 바인딩이 필요하면 허용할 필드와 DTO를 먼저 검토한다.
 
 API를 구현할 때 **HTTP 메서드 + 정확한 경로**를 SecurityConfiguration에 등록한다. `/auth/**`, `/home/**`, `/search/**` 전체 공개는 금지한다. 현재 명세 분류:
 
@@ -73,13 +75,13 @@ Collector 운영 DB의 함수 실행 권한은 `access.py`의 SECURITY DEFINER �
 
 ### 환경과 Migration 경계
 
-기본 `ddl-auto=none`, DB 프로필은 `validate`, SQL init은 `never`다. 기동 시 Flyway는 `dbdev`에서만 허용하며 `database/prod`에서 활성화를 시도하면 DB 연결 전에 거부한다. 배포에서는 Collector 조회와 공동 예산 접속을 각각 설정한다. 컨테이너는 검토한 external network를 쓰고 호스트 실행은 검토한 공개 포트로 접속한다.
+기본 `ddl-auto=none`, DB 프로필은 `validate`, SQL init은 `never`다. `prod`에서는 Hibernate 검증 모드와 SQL 초기화 금지를 확인하고 DDL 자동 생성이나 별도 Hibernate/Jakarta 스키마 생성 설정이 있으면 연결 전에 중단한다. 기동 시 Flyway는 `dbdev`에서만 허용하며 `database/prod`에서 활성화를 시도하면 DB 연결 전에 거부한다. 배포에서는 Collector 조회와 공동 예산 접속을 각각 설정한다. 컨테이너는 검토한 external network를 쓰고 호스트 실행은 검토한 공개 포트로 접속한다.
 
 `compose.dev.yml`의 프로젝트는 `chozy-spring-dev`, 컨테이너는 `chozy-spring-dev-postgres-1`, volume은 `chozy-spring-dev_spring_dev_data`, network는 `chozy-spring-dev_spring_dev`다. PostgreSQL 16을 `127.0.0.1:55432`에만 공개한다. Collector의 5432·`product-data-collector_postgres_data`·`product-data-collector_default`와 연결하거나 공유하지 않는다. stop/down 시 volume은 보존하며 `down -v`는 사용하지 않는다. 이 개발용 관리자 계정은 격리 개발에 한정하며 운영 권한 모델로 복제하지 않는다.
 
 실행·연결·검증 명령은 [README](../README.md#격리-개발-db-실행)에 둔다. 개발 연결 정보는 `CHOZY_DEV_DB_NAME`, `CHOZY_DEV_DB_USERNAME`, `CHOZY_DEV_DB_URL`, `CHOZY_DEV_DB_PASSWORD` 환경변수로 관리한다. DB명·사용자·로컬 주소에는 안전한 기본값이 있으며 안전 검증은 문서의 canonical 대상만 허용한다. 비밀번호 기본값은 없다. 운영 접속 환경변수 `CHOZY_DB_*`와 분리한다. `dbdev`의 datasource URL/사용자가 달라지거나 offline/dev/prod/database와 혼용하면 bean 생성 전에 실패한다. Flyway 별도 URL/계정 주입도 거부한다. 접속 실패는 Hikari 제한 시간과 초기 JPA/Flyway 검증에서 기동 실패로 처리하며 offline으로 자동 전환하지 않는다.
 
-Flyway core와 PostgreSQL 모듈은 Boot BOM 버전을 사용한다. `V1__create_chozy_schema.sql`은 스키마 경계, `V2__create_members.sql`은 회원 테이블을 담당한다. Flyway가 history 배치를 위해 스키마를 먼저 만들므로 V1은 `IF NOT EXISTS`다. 이력은 `chozy.flyway_schema_history`에 checksum·버전·성공 여부로 관리한다. validate-on-migrate=true, baseline-on-migrate=false, clean-disabled=true다. 스키마 변경은 다음 버전의 migration으로 추가한다. Collector `schema_migrations`와 기존 DDL은 참조하거나 수정하지 않는다. 운영에서도 스키마·소유자·runtime 권한을 분리한다.
+Flyway core와 PostgreSQL 모듈은 Boot BOM 버전을 사용한다. `V1__create_chozy_schema.sql`은 스키마 경계, `V2__create_members.sql`은 회원 테이블을 담당한다. Flyway가 history 배치를 위해 스키마를 먼저 만들므로 V1은 `IF NOT EXISTS`다. 이력은 `chozy.flyway_schema_history`에 checksum·버전·성공 여부로 관리한다. validate-on-migrate=true, baseline-on-migrate=false, clean-disabled=true다. 스키마 변경은 다음 버전의 migration으로 추가한다. Collector `schema_migrations`와 기존 DDL은 참조하거나 수정하지 않는다. 운영에서도 스키마·소유자·runtime 권한을 분리한다. [V13 실행 권한](../deploy/runtime-grants.sql)은 가입이 닫힌 서버용이다. 테이블, 쓰기 작업이나 마이그레이션 버전이 바뀌면 권한 목록과 이력 검사, `StagingDeploymentIT`를 함께 갱신한다. 신규 가입을 열기 전 회원 INSERT 권한도 재검토한다.
 
 ## 자료 차이와 미확정 사항
 
@@ -102,4 +104,4 @@ Java는 UTF-8, 공백 2칸을 사용하며 Maven XML은 공백 4칸을 사용한
 
 다음 API는 원문 method/path/request/response/JWT부터 확인하고 해당 기능의 Controller·DTO·Service·필요한 Repository만 추가한다. 인증 규칙과 소유권, 실제 HTTP 상태/envelope 일치, 정상/검증/인증/권한 오류 테스트를 함께 작성한다. 자체 데이터 변경은 전용 migration으로 리뷰한다. 완료 발행 조회와 실시간 호출은 별도 통합 책임으로 유지한다. 구현하지 않은 API를 문서나 코드에 엔드포인트로 등록하지 않는다.
 
-버전 근거: [Spring Boot 3.5 공식 문서](https://docs.spring.io/spring-boot/3.5/), [springdoc 호환성 안내](https://springdoc.org/v2/), Maven Central의 실제 배포 artifact 확인. Boot 3.x 요구를 유지했으며 배포 전 해당 계열 지원 정책과 보안 패치를 재검토한다.
+버전 근거: [Spring Boot 3.5 공식 문서](https://docs.spring.io/spring-boot/3.5/), [springdoc 호환성 안내](https://springdoc.org/v2/), Maven Central의 실제 배포 artifact 확인. [3.5.16에서 3.5.x 공개 지원이 종료됐다](https://spring.io/blog/2026/06/25/spring-boot-3-5-16-available-now/). Boot 3.x 유지 조건에서는 지원 패치 접근 여부를 확인한다. 4.x 전환 시 springdoc 등 연동 라이브러리의 호환성도 함께 검증한다.

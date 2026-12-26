@@ -33,6 +33,19 @@ public class DatabaseSafetyEnvironmentPostProcessor implements EnvironmentPostPr
         throw new IllegalStateException("Development database password is required");
       }
     }
+    if (profiles.contains("prod")) {
+      if (!"validate".equals(env.getProperty("spring.jpa.hibernate.ddl-auto"))
+          || !"never".equals(env.getProperty("spring.sql.init.mode"))
+          || env.getProperty("spring.jpa.generate-ddl", Boolean.class, false)
+          || env.containsProperty("spring.jpa.properties.hibernate.hbm2ddl.auto")
+          || env.containsProperty("spring.jpa.properties.jakarta.persistence.schema-generation.database.action")) {
+        throw new IllegalStateException("Production requires schema validation without initialization");
+      }
+      if (env.getProperty("app.security.docs-public", Boolean.class, false)
+          || !env.getProperty("app.security.limit.enabled", Boolean.class, false)) {
+        throw new IllegalStateException("Production requires private API docs and request limits");
+      }
+    }
     if (env.getProperty("spring.flyway.enabled", Boolean.class, false)) {
       if (!devDatabase || env.containsProperty("spring.flyway.url")
           || env.containsProperty("spring.flyway.user")

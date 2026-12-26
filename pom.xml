@@ -91,7 +91,12 @@
                         <goals><goal>integration-test</goal><goal>verify</goal></goals>
                     </execution>
                 </executions>
-                <configuration><skipITs>${skipITs}</skipITs></configuration>
+                <configuration>
+                    <skipITs>${skipITs}</skipITs>
+                    <systemPropertyVariables>
+                        <candidate.jar>${project.build.directory}/${project.build.finalName}.jar</candidate.jar>
+                    </systemPropertyVariables>
+                </configuration>
             </plugin>
             <plugin>
                 <groupId>org.springframework.boot</groupId>
