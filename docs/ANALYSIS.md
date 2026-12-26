@@ -17,7 +17,7 @@ DB 프로필에서 JWT로 `POST /search/analyses/manual`과 `GET /search/analyse
 
 - opt-in 엔진은 검색광고 `RelKwdStat`에서 키워드와 경쟁 지표를 읽고 쿠팡 파트너스 상품 검색을 사용한다. 시장가는 상품명을 먼저 조회하고 결과가 비면 분석 키워드를 시도한다. 규격·묶음·배송 조건·이상치를 반영한 중앙값과 표본 경고를 저장한다. 데이터랩 일간 56일과 다년 완결 월로 추세·지속성을 계산한다. [검색광고 API](https://naver.github.io/searchad-apidoc/) · [데이터랩 검색어 트렌드 API](https://api.ncloud-docs.com/docs/naver-api-hub-search-trend)
 - 초기 리포트와 리포트 수정에 같은 마진·종합점수·등급 산식을 사용한다. 초기에는 쿠팡 대분류 선택이 필요하며 시장가를 산출할 수 없으면 예상 판매가도 받는다. 대분류를 선택하면 카탈로그의 부가세 포함 기본 요율을 적용한다. Wing 카테고리 추천·세부 요율, 목표 순위 입찰가·상표 조회는 후속이다.
-- 별도 PostgreSQL 접속에서 `public.reserve_api_call(account, api, true)`을 HTTP 요청 전에 커밋한다. 예산 분류는 쿠팡 `default`, 네이버 `ad`·`trend`다. `public.block_api_account`가 없거나 Spring 접속 역할에 실행 권한이 없으면 예약과 외부 호출 전에 실패한다. 공급사 403/429 응답(쿠팡 본문 코드 포함)은 해당 공동 정책을 차단한다. 쿠팡 검색 호출 오류로 시장가를 가져오지 못하면 계산 대기 리포트에서 예상 판매가 입력을 안내한다. 공동 예산 예약·차단 실패는 작업을 실패 처리한다. 간격 제한은 최대 두 번 더 예약을 시도한다. 예약된 외부 요청을 앱에서 자동 재시도하지 않는다.
+- 별도 PostgreSQL 접속에서 `public.reserve_api_call(account, api, true)`을 HTTP 요청 전에 커밋한다. 예산 분류는 쿠팡 `default`, 네이버 `ad`·`trend`다. `public.block_api_account`가 없거나 Spring 접속 역할에 실행 권한이 없으면 예약과 외부 호출 전에 실패한다. 공급사 403/429 응답(쿠팡 본문 코드 포함)은 해당 공동 정책을 차단한다. 쿠팡 검색 호출 오류로 시장가를 가져오지 못하면 계산 대기 리포트에서 예상 판매가 입력을 안내한다. 공동 예산 예약·차단 실패는 작업을 실패 처리한다. 예약 결과가 `interval` 또는 `exhausted:second`이면 1초 간격으로 최대 두 번 더 예약을 시도한다. 예약된 외부 요청을 앱에서 자동 재시도하지 않는다.
 - 데이터랩의 공동 일일 예산 결과가 `exhausted:day`인 경우 트렌드·지속성을 빼고 무료 횟수 면제를 기록한다. 권한·간격·HTTP 오류는 작업 실패로 처리한다. 호출 횟수와 캐시 범위는 [API 호출량](API_USAGE.md#spring-요청당-호출량)에 있다.
 - HTTP 200 시장 API 응답은 응답 헤더의 미디어 타입과 관계없이 본문을 JSON 객체로 읽고, API별 응답 구조를 검증한다.
 

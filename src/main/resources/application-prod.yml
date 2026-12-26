@@ -6,3 +6,7 @@ springdoc:
 app:
   security:
     docs-public: ${OPENAPI_PUBLIC:false}
+    limit:
+      enabled: true
+      total: ${APP_SECURITY_LIMIT_TOTAL:120}
+      writes: ${APP_SECURITY_LIMIT_WRITES:20}

@@ -13,6 +13,7 @@ public enum ErrorCode {
   UNSUPPORTED_MEDIA_TYPE(415, "C010", "지원하지 않는 미디어 타입입니다."),
   FILE_TOO_LARGE(400, "C011", "파일 크기가 허용된 범위를 초과했습니다."),
   REQUEST_TIMEOUT(408, "C012", "요청 시간이 초과되었습니다. 다시 시도해 주세요."),
+  TOO_MANY_REQUESTS(429, "C013", "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요."),
   REPORT_LIMIT_EXHAUSTED(429, "R001", "이번 달 무료 리포트 횟수를 모두 사용했습니다. 다음 달 1일 0시(한국 시간)에 다시 이용할 수 있습니다."),
   REPORT_SLOTS_RESERVED(409, "R002", "진행 중인 정밀분석이 남은 횟수를 사용 중입니다. 완료 후 다시 시도해 주세요."),
   ANALYSIS_UNAVAILABLE(503, "R003", "현재 직접 입력 정밀분석을 사용할 수 없습니다."),
