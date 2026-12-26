@@ -8,7 +8,7 @@
 
 ## 후속 개발 예정
 
-휴대폰 본인인증(DI 확인)과 카카오·네이버 소셜 로그인은 후속 단계에서 구현할 예정입니다. 현재 일반 회원가입은 개발·테스트용이며 운영 환경(`prod`)에서는 차단됩니다.
+첫 비공개 배포에서는 준비된 테스트 계정으로 로그인합니다. 휴대폰 본인인증과 DI 기반 중복 가입 방지는 이후 신규 가입을 열기 전에 구현합니다. 카카오·네이버 소셜 로그인도 후속 작업입니다. 현재 일반 회원가입은 개발·테스트용이며 운영 환경(`prod`)에서는 차단됩니다.
 
 ## 운영 연동 설정
 
@@ -135,7 +135,7 @@ DB가 이미 실행 중이면 [Spring 기동](docs/API_TESTING.md#swagger에서-
 | 목적 | 먼저 볼 문서 |
 | --- | --- |
 | 배포 준비·복구 | [체크리스트](docs/DEPLOYMENT.md) · [환경변수 예시](.env.example) · [API 테스트와 Swagger](docs/API_TESTING.md) |
-| 개발 현황과 규칙 | [서버 현황](docs/CONTEXT.md) · [백엔드 구조·보안·DB](docs/BACKEND.md) · [기획서·API 명세 원본](docs/references/) |
+| 개발 현황과 규칙 | [서버 현황](docs/CONTEXT.md) · [검증 결과와 미해결 사항](docs/VALIDATION.md) · [백엔드 구조·보안·DB](docs/BACKEND.md) · [기획서·API 명세 원본](docs/references/) |
 | 회원과 상품 | [계정·사용량](docs/ACCOUNTS.md) · [관심상품·알림](docs/FAVORITES_NOTIFICATIONS.md) |
 | 홈과 분석 | [홈 발행본](docs/HOME.md) · [스크리닝·정밀분석·리포트](docs/ANALYSIS.md) · [API 호출량과 한도](docs/API_USAGE.md) |
 | Collector 연동 | [수집 현황](https://github.com/Chozy-dev/Chozy-DataCollector/blob/main/docs/CONTEXT.md) · [운영 전환](https://github.com/Chozy-dev/Chozy-DataCollector/blob/main/docs/DEPLOYMENT.md) · [수집·재개](https://github.com/Chozy-dev/Chozy-DataCollector/blob/main/docs/RUNBOOK.md) · [실측 결과](https://github.com/Chozy-dev/Chozy-DataCollector/blob/main/docs/VALIDATION.md) |

@@ -66,7 +66,7 @@ final class MarketApiBudget {
       } else {
         result = jdbc.queryForObject(RESERVATION_GUARD + RESERVE, String.class, account, api);
       }
-      if (!"interval".equals(result)) break;
+      if (!"interval".equals(result) && !"exhausted:second".equals(result)) break;
     }
     if ("trend".equals(api) && "exhausted:day".equals(result)) throw new MarketApiClient.DataLabDailyLimit();
     if (!"reserved".equals(result)) throw new IllegalStateException("Market call budget unavailable");

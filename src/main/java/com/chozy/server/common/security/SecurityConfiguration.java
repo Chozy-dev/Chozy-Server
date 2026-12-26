@@ -3,6 +3,7 @@ package com.chozy.server.common.security;
 import com.chozy.server.common.error.ErrorCode;
 import com.chozy.server.member.service.MemberAccess;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import java.util.List;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.*;
@@ -17,7 +18,10 @@ public class SecurityConfiguration {
   @Bean
   SecurityFilterChain securityFilterChain(
       HttpSecurity http, SecurityProperties properties, SecurityErrorWriter errors,
-      ObjectProvider<JwtTokens> tokens, ObjectProvider<MemberAccess> members)
+      ObjectProvider<JwtTokens> tokens, ObjectProvider<MemberAccess> members,
+      @Value("${app.security.limit.enabled:false}") boolean limitEnabled,
+      @Value("${app.security.limit.total:120}") int totalLimit,
+      @Value("${app.security.limit.writes:20}") int writeLimit)
       throws Exception {
     http.addFilterBefore(new JwtAuthenticationFilter(tokens, members, errors),
             org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter.class)
@@ -52,6 +56,10 @@ public class SecurityConfiguration {
                       "/home/keywords/compare").permitAll();
               auth.anyRequest().authenticated();
             });
+    if (limitEnabled) {
+      http.addFilterBefore(new RequestLimitFilter(errors, System::nanoTime, totalLimit, writeLimit),
+          JwtAuthenticationFilter.class);
+    }
     return http.build();
   }
 
@@ -61,6 +69,7 @@ public class SecurityConfiguration {
     cors.setAllowedOrigins(properties.allowedOrigins());
     cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
     cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept"));
+    cors.setExposedHeaders(List.of("Retry-After"));
     cors.setAllowCredentials(false);
     var source = new UrlBasedCorsConfigurationSource();
     source.registerCorsConfiguration("/**", cors);

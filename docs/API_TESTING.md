@@ -1,6 +1,6 @@
 # Spring API 테스트
 
-배포 순서와 중단 조건은 [배포 체크리스트](DEPLOYMENT.md)에 있습니다. 여기서는 [홈 추천 대조](#홈-공급-추천-발행본-검증), [실데이터 분석](#직접-입력-정밀분석-실데이터-검증), [개발용 Swagger](#swagger에서-개발-api-테스트) 절차를 확인할 수 있습니다.
+[검증 결과](VALIDATION.md)는 별도로 관리합니다. 배포 순서와 중단 조건은 [배포 체크리스트](DEPLOYMENT.md)에 있습니다. 여기서는 [홈 추천 대조](#홈-공급-추천-발행본-검증), [실데이터 분석](#직접-입력-정밀분석-실데이터-검증), [개발용 Swagger](#swagger에서-개발-api-테스트) 절차를 확인할 수 있습니다.
 
 ## 배포 후보 검증
 
@@ -65,10 +65,8 @@ Collector가 점수 계산을 마치고 완료 발행한 상품을 스테이징 
             AS can_execute
    FROM budget_functions;
    ```
-3. [공급사 호출 한도](API_USAGE.md#외부-api-호출-한도)를 바탕으로 계정의 잔여 한도와 호출 간격을 확인합니다. 공동 예산 DB의 쿠팡 `default`, 네이버 `ad`·`trend` 계정 매핑, `platform_integrated`, 차단 상태와 잔여 예약량을 확인합니다. 정책이 없는 검증 DB에는 계정에 적용되는 공급사 한도 범위에서 [Spring 개발용 상한](API_USAGE.md#chozy-내부-호출-예산)을 적용합니다.
+3. 같은 키의 다른 호출을 멈추고 [공동 정책](API_USAGE.md#chozy-내부-호출-예산)과 실제 공급사 잔량을 확인합니다. 기존 계정 별칭을 `CHOZY_MARKET_COUPANG_ACCOUNT`와 `CHOZY_MARKET_NAVER_ACCOUNT`에 지정합니다. 쿠팡 `default`, 네이버 독립 `ad`, `hub`와 하위 `trend`를 확인하고 스크리닝에는 `shopping`도 연결합니다. 필요한 정책 모두 `platform_integrated=true`이고 차단되지 않아야 합니다.
 4. 위 조건을 확인한 후 [.env.example](../.env.example)의 시장 분석 설정과 `APP_ANALYSIS_MARKET_ENABLED=true`를 검증 인스턴스에 주입합니다. Spring Boot는 환경 파일을 자동으로 읽지 않습니다. 기존 로컬 설정이 `NAVER_SEARCHAD_*`·`NAVER_API_HUB_*`를 사용한다면 [.env.example](../.env.example)의 `NAVER_AD_*`·`NAVER_HUB_*` 이름으로 주입합니다. 공동 예산 DB와 공급처 연동은 실제 작업에서 확인합니다.
-
-Spring의 `CHOZY_MARKET_COUPANG_ACCOUNT`와 `CHOZY_MARKET_NAVER_ACCOUNT`에는 [내부 예산 표](API_USAGE.md#chozy-내부-호출-예산)의 별칭을 사용한다. 같은 자격증명에 이미 공동 계정 별칭이 있으면 기존 별칭을 사용한다. 검증 중에는 해당 자격증명의 다른 호출을 중단하고 공급사 계정의 실제 남은 한도와 호출 간격을 확인한다. 기존 공동 정책이 있으면 그 정책의 남은 예산으로 검증 가능 여부를 판단한다.
 
 정책이 없는 검증 DB에서는 관리자 계정으로 정책을 등록한다. `platform_integrated=true`는 검증에서 사용하는 호출 경로가 실제로 공동 예약을 거칠 때 설정한다. 운영 예산은 서비스 트래픽과 공급사 한도를 확인한 뒤 별도로 산정한다.
 
@@ -145,6 +143,6 @@ CORS는 `CORS_ALLOWED_ORIGINS`에 실제 프론트엔드 origin을 쉼표로 구
 }
 ```
 
-일반 가입은 본인인증 없는 임시 개발 경로입니다. dbdev만 기본 허용하고 database는 기본 차단, prod는 설정을 켜도 서버에서 차단합니다. 본인인증/DI·카카오·네이버 로그인은 미구현입니다. 로그아웃은 Refresh를 폐기하며 기존 Access는 잔여 만료 시간까지 유효합니다. 정책·미확정 계약·V3 저장 구조는 [BACKEND](ACCOUNTS.md#일반-계정-인증)를 참고합니다.
+일반 가입은 본인인증 없는 임시 개발 경로입니다. dbdev만 기본 허용하고 database는 기본 차단, prod는 설정을 켜도 서버에서 차단합니다. 본인인증/DI·카카오·네이버 로그인은 미구현입니다. 로그아웃은 Refresh를 폐기하며 기존 Access는 잔여 만료 시간까지 유효합니다. 정책·미확정 계약·V3 저장 구조는 [계정 계약](ACCOUNTS.md#일반-계정-인증)을 참고합니다.
 
-`PATCH /my/password` 변경 성공 후에는 기존 Access와 Refresh 모두 차단됩니다. 홈·마이페이지의 무료 정밀분석 한도는 `FREE_MONTHLY_REPORT_LIMIT`에서 설정하며 기본값은 3입니다. 자세한 저장·집계 정책은 [BACKEND](ACCOUNTS.md#마이페이지와-무료-정밀분석-사용량)를 참고합니다.
+`PATCH /my/password` 변경 성공 후에는 기존 Access와 Refresh 모두 차단됩니다. 홈·마이페이지의 무료 정밀분석 한도는 `FREE_MONTHLY_REPORT_LIMIT`에서 설정하며 기본값은 3입니다. 자세한 저장·집계 정책은 [계정 계약](ACCOUNTS.md#마이페이지와-무료-정밀분석-사용량)을 참고합니다.

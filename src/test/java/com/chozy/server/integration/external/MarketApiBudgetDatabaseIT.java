@@ -106,7 +106,14 @@ class MarketApiBudgetDatabaseIT {
           ('naver','hub','day',date_trunc('day', now() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul',60)
           """);
       assertThat(guard.screeningTrendAvailable("naver")).isFalse();
-      assertThat(admin.queryForObject("SELECT last_value FROM public.reservations", Long.class)).isEqualTo(2L);
+      admin.execute("""
+          CREATE OR REPLACE FUNCTION public.reserve_api_call(text, text, boolean) RETURNS text
+          LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog
+          AS $$SELECT CASE WHEN nextval('public.reservations') = 3 THEN 'exhausted:second'
+                           ELSE 'reserved' END$$
+          """);
+      guard.reserve("naver", "shopping");
+      assertThat(admin.queryForObject("SELECT last_value FROM public.reservations", Long.class)).isEqualTo(4L);
     }
   }
 }

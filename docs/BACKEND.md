@@ -2,7 +2,7 @@
 
 ## 문서와 설정의 역할
 
-실행·IntelliJ·환경변수·빌드 방법은 [README](../README.md)를 따른다. 배포 순서와 복구 기준은 [배포 체크리스트](DEPLOYMENT.md)에 둔다. 이 문서는 아키텍처와 개발 규칙을 관리한다. 현재 진척과 다음 작업은 [CONTEXT](CONTEXT.md)에 기록한다. 작업별 결과는 Git에서 제외한 `temp.md`에 최신 내용으로 덮어쓴다.
+실행·IntelliJ·환경변수·빌드 방법은 [README](../README.md)를 따른다. 배포 순서와 복구 기준은 [배포 체크리스트](DEPLOYMENT.md)에 둔다. 이 문서는 아키텍처와 개발 규칙을 관리한다. 현재 진척과 다음 작업은 [CONTEXT](CONTEXT.md)에 기록한다. 테스트 재현 방법은 [API_TESTING](API_TESTING.md), 결과와 미해결 항목은 [VALIDATION](VALIDATION.md)에서 관리한다.
 
 설정은 `application.yml`을 공통값으로, `application-{profile}.yml`을 환경 차이로 관리한다. 비밀값은 환경변수로 주입하며 `.env` 자동 로드를 가정하지 않는다. 기본/일반 테스트 환경은 DB 없이 실행한다. DB 접속은 격리 개발용 `dbdev` 또는 별도 검토한 `database/prod`에서 활성화한다.
 
@@ -52,6 +52,12 @@ API를 구현할 때 **HTTP 메서드 + 정확한 경로**를 SecurityConfigurat
 - 공개 처리: POST `/search/products/resolve-url`, `/search/screenings/{screeningId}/shopping-analysis`.
 - POST `/search/screenings`는 비회원에게 공개하며 JWT 전달 시 회원 기록을 저장한다. 선택 인증 경로에서도 유효하지 않은 JWT는 A004/401, 만료된 토큰은 A003/401을 반환한다.
 - 인증: 로그아웃, `/home/report-usage`, 알림, 최근 기록, 분석 요청/상태, 리포트, 관심상품, 마이페이지. prefix 전체 공개에 섞지 않는다.
+
+### 요청 제한
+
+`prod`에서는 JWT 검사 전에 `RequestLimitFilter`가 연결 IP별 첫 요청부터 60초간 전체 120회, 그중 GET·HEAD·OPTIONS 이외 요청은 20회까지 허용한다. 초과하면 HTTP 429, 공통 코드 `C013`과 `Retry-After`(초)를 반환한다. 이 코드는 서버가 추가한 계약이며 월 무료 분석 한도 `R001`과 구분한다.
+
+`APP_SECURITY_LIMIT_TOTAL`과 `APP_SECURITY_LIMIT_WRITES`는 양수이고 후자가 전자 이하여야 한다. 인스턴스별 최대 20,000개 IP를 보관하며 가득 차면 새 IP에 429를 반환한다. 헤더에서 직접 주소를 읽지 않는다. 프록시 뒤에서는 여러 사용자가 IP 하나로 집계될 수 있다. 신뢰할 프록시에서 실제 주소를 검증하고 여러 인스턴스에 걸친 제한을 적용한다.
 
 ## Collector와 PostgreSQL 경계
 
