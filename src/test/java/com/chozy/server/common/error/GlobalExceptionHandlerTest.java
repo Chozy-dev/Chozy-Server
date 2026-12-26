@@ -22,6 +22,14 @@ class GlobalExceptionHandlerTest {
   @Autowired MockMvc mvc;
 
   @Test
+  void requestBindingDoesNotApplyArbitraryPropertyPaths() {
+    var binder = new org.springframework.web.bind.WebDataBinder(new Object());
+    new GlobalExceptionHandler().restrictBinding(binder);
+    org.assertj.core.api.Assertions.assertThat(binder.isDeclarativeBinding()).isTrue();
+    org.assertj.core.api.Assertions.assertThat(binder.isAutoGrowNestedPaths()).isFalse();
+  }
+
+  @Test
   @WithMockUser
   void validationNeverReturnsRejectedInput() throws Exception {
     mvc.perform(

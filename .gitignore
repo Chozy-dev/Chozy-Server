@@ -8,3 +8,5 @@
 /logs/
 *.log
 /temp.md
+/deploy/*.env
+/deploy/.env*

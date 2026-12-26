@@ -4,7 +4,7 @@
 
 ## 배포 후보 검증
 
-1. 배포할 소스에서 `mvnw.cmd -B -Pdb-test verify`를 실행합니다. 격리 PostgreSQL로 신규 설치와 기존 데이터의 스키마 업그레이드를 확인합니다.
+1. 배포할 소스에서 `mvnw.cmd -B -Pdb-test verify`를 실행합니다. 격리 PostgreSQL로 신규 설치와 기존 데이터의 스키마 업그레이드를 확인합니다. [StagingDeploymentIT](../src/test/java/com/chozy/server/StagingDeploymentIT.java)는 전용 컨테이너 안에서 V13 적용, 관리자 계정 거부, 실행 권한 적용, `pg_dump`와 별도 DB로의 `pg_restore`를 수행합니다. [설정 예시](../deploy/staging.env.example)를 읽고 임시 포트·테스트 origin·임시 자격증명으로 패키징한 JAR를 실행합니다. 이 테스트만 재현하려면 `.\mvnw.cmd -B -Pdb-test '-Dtest=DatabaseSafetyTest' '-Dit.test=StagingDeploymentIT' verify`를 사용합니다.
 2. 배포 대상 DB의 적용 이력과 복구점을 확인한 뒤 필요한 Spring 마이그레이션을 전용 계정으로 적용합니다. Spring은 `prod`와 런타임 계정으로 기동합니다. Collector 조회 계정과 Spring 업무 DB 계정은 각각의 접속 설정을 사용합니다. [DB 권한과 마이그레이션](BACKEND.md#collector와-postgresql-경계)
 3. 배포 대상 주소에서 테스트 계정으로 로그인, 토큰 재발급, 마이페이지 조회를 확인합니다. 실제 프론트 origin의 CORS와 공개 설정도 확인합니다. 홈 추천을 켠다면 두 소싱처의 실제 발행본을 [홈 공급 추천 발행본 검증](#홈-공급-추천-발행본-검증)에 따라 확인합니다.
 4. 직접 입력 정밀분석을 켠다면 해당 환경의 공동 예산 정책과 예약 권한을 확인하고 [실데이터 검증](#직접-입력-정밀분석-실데이터-검증)을 실행합니다. 로컬에서 보관 데이터를 재생한 결과는 배포 대상의 실제 자격증명·발행본 검증과 구분해 기록합니다.

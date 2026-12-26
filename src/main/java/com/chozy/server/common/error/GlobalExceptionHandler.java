@@ -23,6 +23,13 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
   private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+  // Request DTOs use JSON or constructor binding. Never apply client-supplied property paths.
+  @InitBinder
+  void restrictBinding(WebDataBinder binder) {
+    binder.setDeclarativeBinding(true);
+    binder.setAutoGrowNestedPaths(false);
+  }
+
   @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
   ResponseEntity<Object> integrity(org.springframework.dao.DataIntegrityViolationException ex) {
     Throwable cause = ex;

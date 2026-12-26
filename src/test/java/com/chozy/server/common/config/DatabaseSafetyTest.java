@@ -8,10 +8,33 @@ import org.springframework.mock.env.MockEnvironment;
 class DatabaseSafetyTest {
   final DatabaseSafetyEnvironmentPostProcessor guard = new DatabaseSafetyEnvironmentPostProcessor();
 
+  private MockEnvironment production() {
+    var env = new MockEnvironment();
+    env.setActiveProfiles("prod", "database");
+    org.springframework.boot.context.config.ConfigDataEnvironmentPostProcessor.applyTo(env);
+    return env;
+  }
+
+  @Test
+  void acceptsProductionDefaults() {
+    assertThatCode(() -> guard.postProcessEnvironment(production(), null)).doesNotThrowAnyException();
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.CsvSource({
+      "spring.jpa.hibernate.ddl-auto,update", "spring.sql.init.mode,always",
+      "spring.jpa.generate-ddl,true", "spring.jpa.properties.hibernate.hbm2ddl.auto,create",
+      "spring.jpa.properties.jakarta.persistence.schema-generation.database.action,drop",
+      "OPENAPI_PUBLIC,true", "app.security.limit.enabled,false"
+  })
+  void rejectsUnsafeProductionOverrides(String key, String value) {
+    var env = production().withProperty(key, value);
+    assertThatIllegalStateException().isThrownBy(() -> guard.postProcessEnvironment(env, null));
+  }
+
   @Test
   void productionMigrationIsRejectedBeforeConnecting() {
-    var env = new MockEnvironment().withProperty("spring.flyway.enabled", "true");
-    env.setActiveProfiles("prod", "database");
+    var env = production().withProperty("spring.flyway.enabled", "true");
     assertThatIllegalStateException().isThrownBy(() -> guard.postProcessEnvironment(env, null));
   }
 

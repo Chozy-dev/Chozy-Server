@@ -6,6 +6,8 @@
 
 기본 실행과 테스트에는 PostgreSQL이나 외부 API가 필요하지 않습니다.
 
+첫 비공개 배포에는 [스테이징 설정 예시](deploy/staging.env.example)와 [DB 권한 적용 순서](docs/DEPLOYMENT.md#비공개-스테이징-준비)를 사용합니다. 개발용 `.env.example`은 `dev`로 시작합니다. [공개 전 보안 검토 결과](docs/VALIDATION.md#공개-전-남은-일)를 먼저 확인하세요.
+
 ## 후속 개발 예정
 
 첫 비공개 배포에서는 준비된 테스트 계정으로 로그인합니다. 휴대폰 본인인증과 DI 기반 중복 가입 방지는 이후 신규 가입을 열기 전에 구현합니다. 카카오·네이버 소셜 로그인도 후속 작업입니다. 현재 일반 회원가입은 개발·테스트용이며 운영 환경(`prod`)에서는 차단됩니다.
@@ -85,7 +87,7 @@ $env:CORS_ALLOWED_ORIGINS='http://localhost:3000'
 | `dev` (`offline` 포함) | 비활성 | 공개 |
 | `dbdev` | 격리된 로컬 PostgreSQL, Flyway 적용 | 공개 |
 | `database` | 명시적인 접속 설정 필요 | 기본 비활성 |
-| `prod` (`database` 포함) | 명시적인 접속 설정 필요 | 기본 비활성, 별도 제어 |
+| `prod` (`database` 포함) | 명시적인 접속 설정 필요 | 기본 비활성, 익명 공개 설정 시 기동 거부 |
 
 `offline/dev`와 DB 프로필을 함께 지정하지 않습니다. `dbdev`와 `database/prod`도 혼용할 수 없습니다. 운영 DB 연동과 Spring 전용 계정 전환은 미완료입니다. Hibernate DDL·SQL 초기화는 실행하지 않으며 Flyway는 `dbdev`에서만 적용합니다.
 
@@ -128,7 +130,7 @@ DB가 이미 실행 중이면 [Spring 기동](docs/API_TESTING.md#swagger에서-
 .\mvnw.cmd -B -Pdb-test verify
 ```
 
-기본 검증은 DB·외부 API 없이 실행하며 `target/surefire-reports/`에 결과를 저장합니다. `db-test`는 Docker에서 별도 PostgreSQL 16을 시작하고 `target/failsafe-reports/`에 결과를 저장합니다. 실행 JAR는 `target/server-0.0.1-SNAPSHOT.jar`입니다.
+기본 검증은 DB·외부 API 없이 실행하며 `target/surefire-reports/`에 결과를 저장합니다. `db-test`는 Docker에서 별도 PostgreSQL 16을 시작하고 `target/failsafe-reports/`에 결과를 저장합니다. 격리 DB 백업·복원 후 비소유 계정으로 실제 JAR를 기동하는 [리허설](docs/API_TESTING.md#배포-후보-검증)도 포함됩니다. 실행 JAR는 `target/server-0.0.1-SNAPSHOT.jar`입니다.
 
 ## 개발 문서
 

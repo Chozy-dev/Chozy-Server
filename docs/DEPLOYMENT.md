@@ -6,7 +6,7 @@
 
 ## 현재 확인된 범위
 
-[로컬 검증 결과](VALIDATION.md)와 [수집기 검증](https://github.com/Chozy-dev/Chozy-DataCollector/blob/main/docs/VALIDATION.md)을 먼저 확인한다. 아래 항목은 배포 대상에서 다시 점검한다. 오너클랜 응답과 두 소싱처의 URL 분석 조건이 충족되기 전에는 해당 연동을 끈다. Spring 보안 공지 검토가 끝날 때까지 외부에 공개하지 않는다.
+[로컬 검증 결과](VALIDATION.md)와 [수집기 검증](https://github.com/Chozy-dev/Chozy-DataCollector/blob/main/docs/VALIDATION.md)을 먼저 확인한다. 아래 항목은 배포 대상에서 다시 점검한다. 오너클랜 응답과 두 소싱처의 URL 분석 조건이 충족되기 전에는 해당 연동을 끈다. [Spring 보안 공지 검토](VALIDATION.md#공개-전-남은-일)에서 확인한 버전 경고가 남아 있다. 지원 패치 적용 또는 지원 버전 전환과 재검증 전까지 외부 공개를 보류한다.
 
 ## 1. 비공개 서버 기동 전
 
@@ -14,8 +14,22 @@
 - [ ] Java 21에서 배포 후보를 [격리 DB 포함 검증](API_TESTING.md#배포-후보-검증)하고 통과한 JAR를 사용한다. Spring Boot와 의존성 보안 패치를 검토한다.
 - [ ] 대상 DB와 백업 시각을 확인하고 별도 사본에 복원해 본다. Spring 마이그레이션 관리자와 실행 계정, Collector 조회 계정과 공동 예산 계정을 구분한다. DB 포트는 필요한 호스트에만 허용한다.
 - [ ] `chozy.flyway_schema_history`에서 누락·실패 버전을 확인하고 전용 계정으로 필요한 변경을 **V13까지** 적용한다. 기존 관심상품 조회도 V13이 필요하다. `prod` 기동 시 자동 적용되지 않는다. [권한과 마이그레이션](BACKEND.md#collector와-postgresql-경계)
-- [ ] [환경변수 예시](../.env.example)를 기준으로 `SPRING_PROFILES_ACTIVE=prod`, `CHOZY_DB_*`, `JWT_SECRET_BASE64`, `CORS_ALLOWED_ORIGINS`를 주입한다. 비밀값은 Git과 로그에 남기지 않는다.
+- [ ] [비공개 설정 예시](../deploy/staging.env.example)를 기준으로 `SPRING_PROFILES_ACTIVE=prod`, `CHOZY_DB_*`, `JWT_SECRET_BASE64`, `CORS_ALLOWED_ORIGINS`를 주입한다. 비밀값은 Git과 로그에 남기지 않는다.
 - [ ] HTTPS와 실제 프론트의 CORS를 확인한다. Swagger·OpenAPI 비공개, 일반 가입 403, 준비한 테스트 계정의 로그인 → 토큰 재발급 → 마이페이지 → 로그아웃을 확인한다. 해당 계정 외의 접근은 제한한다.
+
+### 비공개 스테이징 준비
+
+1. **접근 경계** · 방화벽이나 VPN에서 테스트 인원만 허용한다. 비회원 API도 있으므로 가입 차단과 CORS만으로 접근을 제한할 수 없다. [예시](../deploy/staging.env.example)는 같은 호스트에서 HTTPS 프록시가 `127.0.0.1:8080`으로 전달하는 구성이다. 다른 호스트나 컨테이너를 사용하면 내부 주소와 허용 대역을 별도로 검토한다. 프록시에서 사용자별 요청 제한을 적용하고 앱 포트와 DB 포트를 인터넷에 노출하지 않는다.
+2. **복구점** · 대상 DB 이름·시각·소유자·기존 스키마 버전을 기록한다. 백업을 격리된 새 DB로 복원해 역할, 권한, 이력과 주요 테이블 건수를 확인한다. `pg_dump`에는 클러스터 역할이 포함되지 않으므로 다른 클러스터에는 역할을 먼저 준비한다. 복원한 환경에서는 외부 작업을 켜지 않는다.
+3. **설치** · DB 관리자가 전용 마이그레이션 로그인과 다른 역할에 속하지 않은 새 실행 로그인을 준비한다. 최초 설치의 V1은 스키마가 이미 있어도 DB의 `CREATE` 권한이 필요하다. 필요한 동안 마이그레이션 계정에만 부여하고 설치 후 회수한다. 전용 Flyway로 `db/migration/chozy`의 V1~V13을 적용하고 `chozy` 스키마에서 `validate`한다. 기존 DB는 먼저 이력과 체크섬을 검사한다. Flyway CLI에는 배포 후보의 SQL 경로를 `filesystem:db/migration/chozy`로 지정한다. 저장소 루트에서는 `filesystem:src/main/resources/db/migration/chozy`를 사용한다.
+4. **실행 권한** · 스키마 소유자가 대상 연결을 확인하고 아래 [스크립트](../deploy/runtime-grants.sql)를 실행한다. 접속 정보는 검토한 PostgreSQL 서비스 설정이나 환경변수로 공급한다. 예시의 `chozy_runtime`을 실제 실행 로그인으로 바꾼다. 이 스크립트는 V1~V13 이력과 실행 계정의 관리자 권한·역할 소속을 점검한다. 기존 과다 권한을 회수하거나 Collector 권한을 변경하지 않는다. 새 로그인에 적용한 다음 실제 권한을 다시 확인한다.
+
+   ```sh
+   psql -X -c "SELECT current_database(), current_user, inet_server_addr(), inet_server_port()"
+   psql -X -v runtime=chozy_runtime -f deploy/runtime-grants.sql
+   ```
+
+5. **기동** · 프론트의 정확한 HTTPS origin으로 예시 주소를 교체한다. 실행 계정의 DB 접속 정보와 32바이트 이상 난수로 만든 Base64 JWT 키를 비밀 저장소에서 주입한다. 환경 파일은 자동 로드되지 않는다. 빌드한 JAR의 SHA-256과 서버에 전달된 파일을 비교한 다음 Java 21로 `java -jar server-0.0.1-SNAPSHOT.jar`를 실행한다. 로그의 활성 프로필이 `prod, database`인지 확인한다. 별도 절차로 준비한 테스트 계정으로 [기본 동작](API_TESTING.md#배포-후보-검증)을 확인한다.
 
 ## 2. 기능을 켜기 전
 
