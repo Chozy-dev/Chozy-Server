@@ -6,7 +6,7 @@
 
 ## 현재 확인된 범위
 
-[로컬 검증 결과](VALIDATION.md)와 [수집기 검증](https://github.com/Chozy-dev/Chozy-DataCollector/blob/main/docs/VALIDATION.md)을 먼저 확인한다. 아래 항목은 배포 대상에서 다시 점검한다. 오너클랜 응답과 두 소싱처의 URL 분석 조건이 충족되기 전에는 해당 연동을 끈다. [Spring 보안 공지 검토](VALIDATION.md#공개-전-남은-일)에서 확인한 버전 경고가 남아 있다. 지원 패치 적용 또는 지원 버전 전환과 재검증 전까지 외부 공개를 보류한다.
+[로컬 검증 결과](VALIDATION.md)와 [수집기 검증](https://github.com/Chozy-dev/Chozy-DataCollector/blob/main/docs/VALIDATION.md)을 먼저 확인한다. 아래 항목은 배포 대상에서 다시 점검한다. 오너클랜 응답과 두 소싱처의 URL 분석 조건이 충족되기 전에는 해당 연동을 끈다. [Spring 의존성 보안 검사](VALIDATION.md#spring-의존성-보안-검사)를 배포 후보 JAR 기준으로 반복하고 PostgreSQL 연동과 기동을 재검증한 뒤 공개 여부를 결정한다.
 
 ## 1. 비공개 서버 기동 전
 

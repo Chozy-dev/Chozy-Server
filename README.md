@@ -32,11 +32,11 @@
 | 항목 | 버전/구성 |
 | --- | --- |
 | Java | 21 |
-| Spring Boot | 3.5.16 |
+| Spring Boot | 4.1.4 |
 | 빌드 | Maven Wrapper 3.9.11 |
 | 웹·보안 | Spring MVC, Spring Security, Bean Validation |
 | 저장 기반 | Spring Data JPA, PostgreSQL 드라이버 |
-| API 문서 | springdoc OpenAPI 2.8.17 |
+| API 문서 | springdoc OpenAPI 3.3.1 |
 | 테스트 | JUnit 5, MockMvc, Spring Security Test |
 
 ## 빠른 시작
