@@ -104,4 +104,4 @@ Java는 UTF-8, 공백 2칸을 사용하며 Maven XML은 공백 4칸을 사용한
 
 다음 API는 원문 method/path/request/response/JWT부터 확인하고 해당 기능의 Controller·DTO·Service·필요한 Repository만 추가한다. 인증 규칙과 소유권, 실제 HTTP 상태/envelope 일치, 정상/검증/인증/권한 오류 테스트를 함께 작성한다. 자체 데이터 변경은 전용 migration으로 리뷰한다. 완료 발행 조회와 실시간 호출은 별도 통합 책임으로 유지한다. 구현하지 않은 API를 문서나 코드에 엔드포인트로 등록하지 않는다.
 
-버전 근거: [Spring Boot 3.5 공식 문서](https://docs.spring.io/spring-boot/3.5/), [springdoc 호환성 안내](https://springdoc.org/v2/), Maven Central의 실제 배포 artifact 확인. [3.5.16에서 3.5.x 공개 지원이 종료됐다](https://spring.io/blog/2026/06/25/spring-boot-3-5-16-available-now/). Boot 3.x 유지 조건에서는 지원 패치 접근 여부를 확인한다. 4.x 전환 시 springdoc 등 연동 라이브러리의 호환성도 함께 검증한다.
+[Spring Boot 4 전환 가이드](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide)에 따라 MVC와 Flyway, 보안 테스트 스타터를 사용한다. 요청 DTO의 사용자 정의 역직렬화와 기존 응답 형식을 유지하기 위해 HTTP 변환기는 Jackson 2를 사용한다. Jackson 3 전환 시 DTO와 외부 연동 파서를 함께 검증한다.

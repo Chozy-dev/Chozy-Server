@@ -41,9 +41,13 @@ Java 21에서 `mvnw.cmd -B -Pdb-test verify`를 실행했다. 기본 102개와 P
 ### 공개 전 남은 일
 
 1. 오너클랜의 실제 목록·상세 조회가 시간 초과됐다. 공급처 응답이 회복되면 최신 상품으로 추천을 발행하고 두 공급처의 완전한 상품으로 URL 분석과 옵션 변경, 알림까지 재검증한다. 도매매 응답에 없는 옵션 완전성은 추정하지 않는다.
-2. **Spring 보안 공지** · [OSV 일괄 조회](https://google.github.io/osv.dev/post-v1-querybatch/)로 최종 JAR의 라이브러리 83개를 버전 대조했다. Tomcat 10.1.63, Jackson BOM 2.23.1, Log4j 2.26.1, PostgreSQL JDBC 42.7.15, Commons Lang 3.22.0 반영 후 아래 6개 패키지에 고유 공지 9건이 남았다. 배포 후보 JAR를 다시 조회해 같은 9건을 확인했다. [Boot 3.x 유지 조건](BACKEND.md#검증과-다음-api-개발)에서 지원 패치를 확보하거나 지원 버전으로 전환하고 재검사한다.
+2. Spring Boot 4.1.4로 빌드한 배포 후보의 PostgreSQL 연동과 기동을 다시 검증한다.
 
-| 대상 | 남은 공지 |
+### Spring 의존성 보안 검사
+
+Spring Boot 4.1.4, Framework 7.0.12, Security 7.1.4로 전환했다. Maven 런타임 의존성 114개와 실행 JAR의 BOOT-INF/lib 라이브러리 103개를 각각 [OSV 일괄 조회](https://google.github.io/osv.dev/post-v1-querybatch/)로 확인한 결과 아래 기존 공지 9건을 포함해 일치하는 공지가 없었다. 배포 시점에 다시 조회한다.
+
+| 이전 버전 | 전환 전 공지 |
 | --- | --- |
 | Boot autoconfigure 3.5.16 | [GHSA-qrf8-rpgm-gx6r](https://osv.dev/vulnerability/GHSA-qrf8-rpgm-gx6r) |
 | Spring beans 6.2.19 | [GHSA-96vf-qc2m-7q49](https://osv.dev/vulnerability/GHSA-96vf-qc2m-7q49) |
