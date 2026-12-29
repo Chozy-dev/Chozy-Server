@@ -2,7 +2,7 @@
 
 ## 문서와 설정의 역할
 
-실행·IntelliJ·환경변수·빌드 방법은 [README](../README.md)를 따른다. 배포 순서와 복구 기준은 [배포 체크리스트](DEPLOYMENT.md)에 둔다. 이 문서는 아키텍처와 개발 규칙을 관리한다. 현재 진척과 다음 작업은 [CONTEXT](CONTEXT.md)에 기록한다. 테스트 재현 방법은 [API_TESTING](API_TESTING.md), 결과와 미해결 항목은 [VALIDATION](VALIDATION.md)에서 관리한다.
+실행·IntelliJ·환경변수·빌드 방법은 [README](../README.md)를 따른다. 배포 순서와 복구 기준은 [배포 체크리스트](DEPLOYMENT.md)에 둔다. 이 문서는 아키텍처와 개발 규칙을 관리한다. 구현 상태는 [CONTEXT](CONTEXT.md), 우선순위와 미완료 작업은 [NEXT_STEPS](NEXT_STEPS.md)에 기록한다. 테스트 재현 방법은 [API_TESTING](API_TESTING.md), 결과와 측정 한계는 [VALIDATION](VALIDATION.md)에서 관리한다.
 
 설정은 `application.yml`을 공통값으로, `application-{profile}.yml`을 환경 차이로 관리한다. 비밀값은 환경변수로 주입하며 `.env` 자동 로드를 가정하지 않는다. 기본/일반 테스트 환경은 DB 없이 실행한다. DB 접속은 격리 개발용 `dbdev` 또는 별도 검토한 `database/prod`에서 활성화한다.
 
@@ -67,7 +67,7 @@ API를 구현할 때 **HTTP 메서드 + 정확한 경로**를 SecurityConfigurat
 
 Spring 사용자/인증/리포트/관심상품/알림/사용량 데이터는 `chozy` 소유다. `db/migration/chozy`와 `chozy.flyway_schema_history`는 Collector Python migration/ledger와 독립적이다. 운영에서는 전용 migration 관리자와 비소유 Spring runtime 로그인을 구분하며 runtime에는 DDL 권한을 주지 않는다. 운영 Flyway 적용은 별도 검증·승인 작업이며 애플리케이션 startup에서는 disabled다. 필요 시 자체 저장과 Collector 조회에 별도 DataSource/계정을 둔다. Collector 관리자 계정을 재사용하지 않는다.
 
-Collector 운영 DB의 함수 실행 권한은 `access.py`의 SECURITY DEFINER 및 고정 `search_path` 권한 계획을 따른다. Spring은 별도 비소유 로그인으로 예약·차단 함수를 실행하고 예산 테이블을 직접 수정할 권한을 갖지 않는다. 적용 및 연결 상태는 [CONTEXT](CONTEXT.md#개발-순서)를 따른다.
+Collector 운영 DB의 함수 실행 권한은 `access.py`의 SECURITY DEFINER 및 고정 `search_path` 권한 계획을 따른다. Spring은 별도 비소유 로그인으로 예약·차단 함수를 실행하고 예산 테이블을 직접 수정할 권한을 갖지 않는다. 적용 및 연결 상태는 [CONTEXT](CONTEXT.md#구현-상태)를 따른다.
 
 실시간 요청 호출은 정기 발행 조회와 별개다. 실제 계정/API별 공동 `reserve_api_call`/차단 계약과 권한을 먼저 확인한다. 로컬 카운터로 대체하거나 usage 초기화/차단 해제로 우회하지 않는다. 주소·인증·요청/응답 계약이 미정인 Collector HTTP/AI 클라이언트와 외부 설정 bean은 미리 만들지 않았다. 계약 확정 시 `@ConfigurationProperties`+검증, 환경변수 비밀값 주입, timeout/오류 매핑을 통합 경계에 추가한다.
 
@@ -98,7 +98,7 @@ Java는 UTF-8, 공백 2칸을 사용하며 Maven XML은 공백 4칸을 사용한
 
 ## 검증과 다음 API 개발
 
-다음 구현 범위는 [서버 개발 순서](CONTEXT.md#개발-순서)를 따른다.
+다음 구현 범위는 [서버 개발 순서](NEXT_STEPS.md)를 따른다.
 
 [README의 검증 명령](../README.md#검증)을 사용한다. 기본 회귀는 DB 없이 공통 응답·MVC 오류·비밀값 비노출·인증·CORS·OpenAPI·DB 설정 경계를 검증한다. `db-test`는 Testcontainers의 전용 PostgreSQL 16에서 Flyway와 JPA validate를 실행하고 동시 요청·Unique·정규화 CHECK·nullable DI·실패 롤백과 재연결을 검증한다. 운영·개발 DB URL은 입력으로 받지 않으며 Docker가 없으면 실패한다. 테스트 전용 Controller는 `src/test`에 둔다.
 

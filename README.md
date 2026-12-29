@@ -2,15 +2,15 @@
 
 위탁 셀러의 상품 소싱 검증 서비스 Chozy의 Spring Boot 백엔드입니다. 프론트엔드 REST API와 사용자 기능을 담당하며, 상품 수집·공급 점수 계산·정기 추천 발행은 별도 Python Collector가 담당합니다.
 
-**[서버 배포 체크리스트](docs/DEPLOYMENT.md)** · [현재 구현과 검증 기록](docs/CONTEXT.md) · [로컬 실행](#빠른-시작) · [문서 모음](#개발-문서)
+**[AWS 배포 전 할 일](docs/NEXT_STEPS.md)** · [현재 상태](docs/CONTEXT.md) · [테스트 결과](docs/VALIDATION.md) · [배포·복구](docs/DEPLOYMENT.md) · [로컬 실행](#빠른-시작) · [문서 모음](#개발-문서)
 
 기본 실행과 테스트에는 PostgreSQL이나 외부 API가 필요하지 않습니다.
 
-첫 비공개 배포에는 [스테이징 설정 예시](deploy/staging.env.example)와 [DB 권한 적용 순서](docs/DEPLOYMENT.md#비공개-스테이징-준비)를 사용합니다. 개발용 `.env.example`은 `dev`로 시작합니다. [공개 전 보안 검토 결과](docs/VALIDATION.md#공개-전-남은-일)를 먼저 확인하세요.
+첫 비공개 배포에는 [스테이징 설정 예시](deploy/staging.env.example)와 [DB 권한 적용 순서](docs/DEPLOYMENT.md#비공개-스테이징-준비)를 사용합니다. 개발용 `.env.example`은 `dev`로 시작합니다. [공개 전 보안 검토 결과](docs/VALIDATION.md#spring-의존성-보안-검사)를 먼저 확인하세요.
 
-## 후속 개발 예정
+<a name="후속-개발-예정"></a>
 
-첫 비공개 배포에서는 준비된 테스트 계정으로 로그인합니다. 휴대폰 본인인증과 DI 기반 중복 가입 방지는 이후 신규 가입을 열기 전에 구현합니다. 카카오·네이버 소셜 로그인도 후속 작업입니다. 현재 일반 회원가입은 개발·테스트용이며 운영 환경(`prod`)에서는 차단됩니다.
+[첫 배포와 후속 개발 범위](docs/NEXT_STEPS.md)에서 기능을 열기 위한 조건을 확인합니다.
 
 ## 운영 연동 설정
 
@@ -136,10 +136,9 @@ DB가 이미 실행 중이면 [Spring 기동](docs/API_TESTING.md#swagger에서-
 
 | 목적 | 먼저 볼 문서 |
 | --- | --- |
+| 할 일과 우선순위 | [AWS 준비·프론트 전달·후속 개발](docs/NEXT_STEPS.md) |
 | 배포 준비·복구 | [체크리스트](docs/DEPLOYMENT.md) · [환경변수 예시](.env.example) · [API 테스트와 Swagger](docs/API_TESTING.md) |
-| 개발 현황과 규칙 | [서버 현황](docs/CONTEXT.md) · [검증 결과와 미해결 사항](docs/VALIDATION.md) · [백엔드 구조·보안·DB](docs/BACKEND.md) · [기획서·API 명세 원본](docs/references/) |
+| 개발 현황과 규칙 | [서버 현황](docs/CONTEXT.md) · [검증 결과](docs/VALIDATION.md) · [백엔드 구조·보안·DB](docs/BACKEND.md) · [기획서·API 명세 원본](docs/references/) |
 | 회원과 상품 | [계정·사용량](docs/ACCOUNTS.md) · [관심상품·알림](docs/FAVORITES_NOTIFICATIONS.md) |
 | 홈과 분석 | [홈 발행본](docs/HOME.md) · [스크리닝·정밀분석·리포트](docs/ANALYSIS.md) · [API 호출량과 한도](docs/API_USAGE.md) |
 | Collector 연동 | [수집 현황](https://github.com/Chozy-dev/Chozy-DataCollector/blob/main/docs/CONTEXT.md) · [운영 전환](https://github.com/Chozy-dev/Chozy-DataCollector/blob/main/docs/DEPLOYMENT.md) · [수집·재개](https://github.com/Chozy-dev/Chozy-DataCollector/blob/main/docs/RUNBOOK.md) · [실측 결과](https://github.com/Chozy-dev/Chozy-DataCollector/blob/main/docs/VALIDATION.md) |
-
-작업 결과는 Git에서 제외한 프로젝트 최상위 `temp.md`에 최신 내용으로 덮어씁니다. 변경으로 진척이나 제약이 달라지면 CONTEXT를 갱신합니다.
