@@ -2,9 +2,11 @@
 
 [README](../README.md) · [구현 현황](CONTEXT.md) · [테스트 절차](API_TESTING.md) · [Collector 운영 전환](https://github.com/Chozy-dev/Chozy-DataCollector/blob/main/docs/DEPLOYMENT.md)
 
-**다음 작업은 비공개 스테이징의 DB 계정과 복구점 준비다.** 휴대폰 본인인증 연동은 첫 비공개 배포 이후로 미룬다. 일반 가입을 차단하고 외부 연동을 끈 서버에서 로그인과 기본 조회를 확인한다. 이후 실제 데이터가 준비된 기능부터 하나씩 켠다.
+배포 시점의 작업 순서와 기능 범위는 [AWS 배포 전 할 일](NEXT_STEPS.md)에서 정한다. 일반 가입을 차단하고 외부 연동을 끈 서버에서 로그인과 기본 조회를 확인한다. 이후 실제 데이터가 준비된 기능부터 하나씩 켠다.
 
-## 현재 확인된 범위
+<a name="현재-확인된-범위"></a>
+
+## 배포 판단 기준
 
 [로컬 검증 결과](VALIDATION.md)와 [수집기 검증](https://github.com/Chozy-dev/Chozy-DataCollector/blob/main/docs/VALIDATION.md)을 먼저 확인한다. 아래 항목은 배포 대상에서 다시 점검한다. 오너클랜 응답과 두 소싱처의 URL 분석 조건이 충족되기 전에는 해당 연동을 끈다. [Spring 의존성 보안 검사](VALIDATION.md#spring-의존성-보안-검사)를 배포 후보 JAR 기준으로 반복하고 PostgreSQL 연동과 기동을 재검증한 뒤 공개 여부를 결정한다.
 
