@@ -16,6 +16,8 @@ import java.util.regex.Pattern;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.MountableFile;
@@ -57,10 +59,16 @@ class StagingDeploymentIT {
         insert.executeUpdate();
       }
       db.copyFileToContainer(MountableFile.forHostPath("deploy/runtime-grants.sql"), "/tmp/grants.sql");
-      var denied = db.execInContainer("psql", "-X", "-U", "migrator", "-d", "candidate",
-          "-v", "runtime=migrator", "-f", "/tmp/grants.sql");
-      assertThat(denied.getExitCode()).isNotZero();
-      assertThat(denied.getStderr()).contains("unprivileged runtime login");
+      assertGrantsDenied(db, "migrator");
+      try (var owner = DriverManager.getConnection(db.getJdbcUrl(), "migrator", ownerPassword);
+           var sql = owner.createStatement()) {
+        for (String privilege : List.of("INSERT ON chozy.members", "DELETE ON chozy.members",
+            "INSERT (login_id) ON chozy.members", "UPDATE (success) ON chozy.flyway_schema_history")) {
+          sql.execute("GRANT " + privilege + " TO app_runtime");
+          assertGrantsDenied(db, "app_runtime");
+          sql.execute("REVOKE " + privilege + " FROM app_runtime");
+        }
+      }
       run(db, "psql", "-X", "-U", "migrator", "-d", "candidate", "-v", "runtime=app_runtime",
           "-f", "/tmp/grants.sql");
       run(db, "pg_dump", "-U", db.getUsername(), "-Fc", "-f", "/tmp/test.dump", "candidate");
@@ -82,16 +90,43 @@ class StagingDeploymentIT {
     }
   }
 
+  private void assertGrantsDenied(PostgreSQLContainer<?> db, String role) throws Exception {
+    var denied = db.execInContainer("psql", "-X", "-U", "migrator", "-d", "candidate",
+        "-v", "runtime=" + role, "-f", "/tmp/grants.sql");
+    assertThat(denied.getExitCode()).isNotZero();
+    assertThat(denied.getStderr()).contains("unprivileged runtime login");
+  }
+
   private void run(PostgreSQLContainer<?> db, String... command) throws Exception {
     var result = db.execInContainer(command);
     assertThat(result.getExitCode()).as(result.getStderr()).isZero();
   }
 
-  private void verifyJar(Path work, String url, String dbPassword, String password) throws Exception {
-    Path log = work.resolve("server.log");
+  @ParameterizedTest
+  @CsvSource({
+      "OPENAPI_PUBLIC,true,Production requires private API docs and request limits",
+      "APP_SECURITY_LIMIT_ENABLED,false,Production requires private API docs and request limits",
+      "SPRING_JPA_HIBERNATE_DDL_AUTO,update,Production requires schema validation without initialization",
+      "SPRING_FLYWAY_ENABLED,true,Application Flyway is allowed only on dbdev datasource"
+  })
+  void packagedJarRejectsUnsafeSettingsBeforeConnecting(String key, String value, String reason,
+      @TempDir Path work) throws Exception {
+    var builder = stagingJar(work, "jdbc:postgresql://127.0.0.1:1/unused", "unused");
+    builder.environment().put(key, value);
+    Process app = builder.start();
+    try {
+      assertThat(app.waitFor(45, TimeUnit.SECONDS)).isTrue();
+      assertThat(app.exitValue()).isNotZero();
+      assertThat(Files.readString(work.resolve("server.log"))).contains(reason).doesNotContain("HikariPool");
+    } finally {
+      if (app.isAlive()) app.destroyForcibly().waitFor();
+    }
+  }
+
+  private ProcessBuilder stagingJar(Path work, String url, String dbPassword) throws Exception {
     var builder = new ProcessBuilder(ProcessHandle.current().info().command().orElseThrow(),
         "-jar", Path.of(System.getProperty("candidate.jar")).toAbsolutePath().toString())
-        .directory(work.toFile()).redirectErrorStream(true).redirectOutput(log.toFile());
+        .directory(work.toFile()).redirectErrorStream(true).redirectOutput(work.resolve("server.log").toFile());
     var env = builder.environment();
     env.keySet().removeIf(k -> !Set.of("SYSTEMROOT", "TEMP", "TMP", "PATH").contains(k.toUpperCase(Locale.ROOT)));
     byte[] secret = new byte[32];
@@ -106,7 +141,12 @@ class StagingDeploymentIT {
     env.putAll(Map.of("SERVER_PORT", "0", "CHOZY_DB_URL", url, "CHOZY_DB_USERNAME", "app_runtime",
         "CHOZY_DB_PASSWORD", dbPassword, "CORS_ALLOWED_ORIGINS", ORIGIN,
         "JWT_SECRET_BASE64", Base64.getEncoder().encodeToString(secret)));
-    Process app = builder.start();
+    return builder;
+  }
+
+  private void verifyJar(Path work, String url, String dbPassword, String password) throws Exception {
+    Path log = work.resolve("server.log");
+    Process app = stagingJar(work, url, dbPassword).start();
     try {
       var port = Pattern.compile("Tomcat started on port (\\d+)");
       long deadline = System.nanoTime() + Duration.ofSeconds(90).toNanos();

@@ -6,7 +6,6 @@ import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 import com.chozy.server.common.error.ErrorCode;
 import com.chozy.server.common.error.ErrorResponse;
 import com.chozy.server.common.response.ApiResponse;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.examples.Example;
 import io.swagger.v3.oas.models.media.*;
@@ -20,6 +19,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.method.HandlerMethod;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 final class OpenApiResponses implements OperationCustomizer {
   static final String ERROR_SCHEMA = "ErrorResponse";
@@ -39,6 +39,7 @@ final class OpenApiResponses implements OperationCustomizer {
     success.setDescription(contract.success());
     if (Void.class == ResolvableType.forMethodReturnType(handler.getMethod())
         .as(ApiResponse.class).getGeneric(0).resolve()) {
+      // Springdoc serializes examples with Jackson 3, independently of the MVC mapper.
       success.setContent(new Content()
           .addMediaType(APPLICATION_JSON_VALUE, jsonSchema(EMPTY_SUCCESS_SCHEMA)
               .example(JsonNodeFactory.instance.objectNode()
