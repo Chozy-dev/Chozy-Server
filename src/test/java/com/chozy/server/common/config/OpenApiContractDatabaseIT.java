@@ -249,11 +249,15 @@ class OpenApiContractDatabaseIT extends AccountPostgresITSupport {
     var consent = successData("/my/marketing-consent", "patch", "200").path("properties");
     assertThat(fields(consent)).containsExactlyInAnyOrder("agreed", "updatedAt");
     assertThat(consent.at("/updatedAt/type").toString()).contains("string", "null");
-    assertThat(successData("/auth/logout", "post", "200").path("type").toString()).contains("null");
-    assertThat(successData("/my/password", "patch", "200").path("type").toString()).contains("null");
-    assertThat(successData("/my/account", "delete", "200").path("type").toString()).contains("null");
-    assertThat(operation("/auth/logout", "post").at("/responses/200/content/application~1json/example/data").isNull())
-        .isTrue();
+    Map.of("/auth/logout", "post", "/my/password", "patch", "/my/account", "delete").forEach((path, method) -> {
+      assertThat(successData(path, method, "200").path("type").toString()).as(path).contains("null");
+      var success = operation(path, method).at("/responses/200");
+      var example = success.at("/content/application~1json/example");
+      assertThat(fields(example)).as(path).containsExactlyInAnyOrder("status", "message", "data");
+      assertThat(example.path("status").asInt()).as(path).isEqualTo(200);
+      assertThat(example.path("message").asText()).as(path).isEqualTo(success.path("description").asText());
+      assertThat(example.path("data").isNull()).as(path).isTrue();
+    });
   }
 
   @Test

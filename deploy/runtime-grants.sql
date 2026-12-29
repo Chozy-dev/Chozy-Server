@@ -16,8 +16,10 @@ BEGIN
     SELECT FROM pg_auth_members WHERE member = (SELECT oid FROM pg_roles WHERE rolname = grantee)
   ) OR has_schema_privilege(grantee, 'chozy', 'CREATE')
     OR has_database_privilege(grantee, current_database(), 'CREATE')
-    OR has_table_privilege(grantee, 'chozy.flyway_schema_history',
-                           'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES') THEN
+    OR has_table_privilege(grantee, 'chozy.flyway_schema_history', 'DELETE,TRUNCATE,TRIGGER')
+    OR has_any_column_privilege(grantee, 'chozy.flyway_schema_history', 'INSERT,UPDATE,REFERENCES')
+    OR has_table_privilege(grantee, 'chozy.members', 'DELETE,TRUNCATE,TRIGGER')
+    OR has_any_column_privilege(grantee, 'chozy.members', 'INSERT,REFERENCES') THEN
     RAISE EXCEPTION 'A separate, unprivileged runtime login is required';
   END IF;
   IF EXISTS (SELECT FROM chozy.flyway_schema_history WHERE NOT success)
