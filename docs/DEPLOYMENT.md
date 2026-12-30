@@ -1,5 +1,68 @@
 # Chozy 서버 배포 체크리스트
 
+## 서울 비공개 스테이징 구성안
+
+아래는 생성 전 설계다. 실제 계정 적용과 복원 시험은 별도다.
+
+```text
+개발자 AWS 세션 → SSM 전용 터널 → localhost:8443 HTTPS → Nginx → Spring
+GitHub main 수동 배포 → OIDC → ECR → 전용 SSM 명령 → EC2 Docker
+  EC2 t4g.medium · 외부 인바운드 없음 · 고정 IPv4로 공급사 HTTPS 연결
+    ├ Spring Boot (Java 21) → TLS verify-full → 사설 RDS PostgreSQL 16
+    └ Python 3.12 Collector → 무접속 plan만 허용, 수집 일정 없음
+  RDS db.t4g.small · Single-AZ · 사설 서브넷 2개 · EC2 보안 그룹만 5432 허용
+```
+
+### 정상 요금과 예산
+
+2026-12-30 기준 서울 온디맨드, 730시간, 크레딧·가입 할인 제외. AWS Price List의
+[EC2](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/ap-northeast-2/index.csv),
+[RDS](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/current/ap-northeast-2/index.csv),
+[VPC](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonVPC/current/ap-northeast-2/index.csv),
+[CloudWatch](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonCloudWatch/current/ap-northeast-2/index.csv),
+[ECR](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonECR/current/ap-northeast-2/index.csv),
+[Secrets Manager](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSSecretsManager/current/ap-northeast-2/index.csv)를 사용한다.
+
+| 서비스 | 월 기준 | USD |
+| --- | --- | ---: |
+| EC2 | Linux 0.0416 × 730, Standard 크레딧 | 30.368 |
+| RDS | PostgreSQL 0.051 × 730 | 37.230 |
+| EBS gp3 | 30 × 0.0912 | 2.736 |
+| RDS gp3 | 30 × 0.131 | 3.930 |
+| 공인 IPv4 | 0.005 × 730 | 3.650 |
+| Secrets Manager | 관리용과 앱 전용 2개 × 0.40 | 0.800 |
+| ECR | 5GB × 0.10 | 0.500 |
+| CloudWatch | 로그 수집 2GB, 보관 1GB, 사용자 지표 1개, 경보 6개 | 2.4514 |
+| 추가 백업 여유 | RDS 무료 할당 초과 약 5GB | 0.500 |
+| 요청·통신 여유 | 스테이징 소량 트래픽 가정 | 2.000 |
+| 합계 | 세전 | 84.1654 |
+
+[환율](https://wise.com/us/currency-converter/usd-to-krw-rate/history) 1,331.90원과 VAT 10% 적용 시 약 123,310원이다. 1,500원일 때 약 138,873원이다.
+기본 사양으로 15만 원이 보장되지는 않는다. RDS 초과 CPU는 vCPU시간당 0.075달러다.
+신규 생성 직전 환율, 전송량, 로그, ECR, 복원용 임시 인스턴스, 초과 CPU 예상분까지 다시 계산한다.
+15만 원 초과 시 승인을 받은 뒤 진행한다. 예산 알림은 결제 차단 기능이 없다.
+
+### 생성 및 배포 순서
+
+1. 전용 AWS 세션의 계정과 리전, 기존 스택·고정 IP 한도·이름 충돌·가용 영역·DB 16 지원·GitHub OIDC 공급자를 확인한다. 기존 리소스는 변경하지 않는다. GitHub 공급자가 있으면 ARN만 ExistingGitHubProvider로 넣는다. 신규 스택 이름은 chozy-staging이다. Origin은 확인된 프론트 주소 하나만 사용한다.
+2. Python 3.12에서 `python deploy/seoul.py > seoul.json`으로 UTF-8 템플릿을 만든다. CloudFormation 변경 세트를 CAPABILITY_IAM, Project=Chozy 태그, ap-northeast-2로 검토한다. 최초 생성은 Add만 허용한다. 자동 생성된 RDS 관리 비밀값·네트워크 인터페이스·볼륨·IAM 인스턴스 프로필 등 태그 전파를 대조하고 해당 스택 소유 리소스의 누락만 보완한다. 다른 프로젝트와 공유하는 기존 공급자에는 태그를 붙이지 않는다.
+3. SNS AlertsTopic 구독과 수신, 월 12만·15만 원 예상 비용 알림을 확인한다. SSM 사용자에게 Host와 Chozy-Staging-HTTPS 세션 문서만 허용하고 셸과 임의 포트 전달은 허용하지 않는다. 전용 관리자가 인증서 지문을 전달하고 90일 만료 전에 교체한다. 개발자는 Session Manager 플러그인과 `aws ssm start-session --target <인스턴스ID> --document-name Chozy-Staging-HTTPS --region ap-northeast-2`를 사용한다. 검증한 tls.crt를 신뢰한 뒤 https://localhost:8443 에 접속한다. 프록시와 서버 요청 한도는 루프백 사용자가 공유한다.
+4. 아래 신규 DB 설치 절차로 V13, 런타임 최소 권한, 복원, 테스트 계정을 확인한다. RuntimeSecret에 chozy_runtime의 password(32~128자 영숫자·밑줄·하이픈)와 jwt(난수 32바이트 이상을 Base64로 인코딩)를 JSON으로 안전하게 주입한다. 관리자 비밀값은 EC2 역할에 허용하지 않는다. 애플리케이션 비밀값은 호스트 관리자가 볼 수 있으므로 Docker 관리 권한을 개발자에게 부여하지 않는다.
+5. 각 저장소의 CHOZY_STAGING_ROLE에 해당 역할 ARN, CHOZY_INSTANCE_ID에 Host ID를 설정한다. 보호된 main의 Seoul staging 워크플로를 수동 실행한다. PR 검증에는 AWS 권한이 없다. 서버는 인증 없는 마이페이지 요청의 401을 확인하고 실패 시 이전 이미지를 다시 시작한다. 수집기는 네트워크가 차단된 plan만 확인한다. ECR 최근 5개 보관과 별도로 정상 digest와 JAR 해시를 기록한다. 전용 SSM 문서에 정상 digest를 지정해 재설치하고 실제 계정 동작까지 재확인한다.
+6. RDS는 7일 자동 백업과 삭제 방지를 사용한다. 격리 복원으로 역할·행 수·V13·로그인과 복구 소요 시간을 확인한다. 장애 시 쓰기를 멈추고 복원본 전환 전후를 대조한다. EC2는 템플릿과 ECR로 재구축하고 인증서를 다시 검증한다. 단일 AZ라 복구 중 중단이 발생한다. Spring 로그는 CloudWatch에 14일 보관한다. 프록시 로그에 요청 URL이나 토큰을 남기지 않는다. Collector 상태와 체크포인트의 별도 백업·복원 전에는 수집하지 않는다.
+
+### 수집 실측과 별도 대규모 산정
+
+공급사 고정 IP 등록과 한도 확인 후 오너클랜 목록·이력·상세의 연속 정상 응답, 도매매 검색·상세·옵션 완전성부터 검증한다. 수집기 운영 승인과 공동 예산·쓰기 권한 분리가 선행된다. 자동 수집은 계속 끈다.
+
+첫 실수집 10만 건과 24시간 변경분을 분리하고 공급사별 고유 키, 옵션, 누락, 재개, 점수와 발행 완료를 대조한다. 100만 → 300만 → 500만 → 1,500만으로 넘어가기 전에 각각 실측과 비용을 다시 검토한다. 합성 fixture의 기존 4GiB·25분 한도는 유지한다. 백업과 측정을 겹치지 않고 cold/warm 조건별 최소 3회 비교한다.
+
+측정 구간 양끝의 `SELECT clock_timestamp(), pg_current_wal_lsn(), pg_database_size(current_database());`와 `pg_wal_lsn_diff`로 전체 인스턴스 WAL 증가량을 확인한다. 동시 쓰기와 배경 작업을 기록한다. 전용 측정 시간대 프록시 timing 로그를 모아 AWS CLI가 인증된 Python 3.12 환경에서 `python deploy/measure.py <시작ISO8601> <종료ISO8601> <로그파일>`로 5분 평균 CPU·크레딧·RAM·저장량·WAL 발생률과 API p50/p95/p99를 요약한다. 짧은 시험은 컨테이너별 docker stats를 병행한다. 경보, 미수집 지표, 누락, API 차단, 잘못된 발행, 기준 대비 p95 두 배 악화 시 다음 단계로 진행하지 않는다.
+
+**1,500만 건 용량 산정** · 전체 상품의 최신 점수는 유지한다. [수집기 홈 추천 저장 상한](https://github.com/Chozy-dev/Chozy-DataCollector/blob/main/docs/validation/DATABASE_AND_SCORING.md#홈-추천-저장-상한)을 적용한 버전부터 새 발행본은 소싱처별로 최대 1,000행이다. 도매매와 오너클랜이 하루 한 번씩 30일 발행하면 최대 6만 행이 추가된다. 기존 발행본은 남고 자동 만료되지 않는다. 배포할 수집기 버전과 실제 발행 행 수를 확인한다.
+
+상품·옵션·변경 이력·전체 점수·인덱스와 발행본을 구분해 측정한다. WAL·임시 정렬·백업·복원 여유와 동시 조회 부하도 포함해 RDS 사양과 비용을 다시 산정한다. 스테이징 30GB는 1,500만 건 운영 용량을 보장하지 않는다. 실측 전 대규모 구성을 생성하지 않는다.
+
 [README](../README.md) · [구현 현황](CONTEXT.md) · [테스트 절차](API_TESTING.md) · [Collector 운영 전환](https://github.com/Chozy-dev/Chozy-DataCollector/blob/main/docs/DEPLOYMENT.md)
 
 배포 시점의 작업 순서와 기능 범위는 [AWS 배포 전 할 일](NEXT_STEPS.md)에서 정한다. 일반 가입을 차단하고 외부 연동을 끈 서버에서 로그인과 기본 조회를 확인한다. 이후 실제 데이터가 준비된 기능부터 하나씩 켠다.

@@ -2,6 +2,12 @@
 
 [현재 상태](CONTEXT.md) · [다음 할 일](NEXT_STEPS.md) · [재현 절차](API_TESTING.md) · [배포 체크리스트](DEPLOYMENT.md) · [수집기 검증](https://github.com/Chozy-dev/Chozy-DataCollector/blob/main/docs/VALIDATION.md)
 
+## 2026-12-30 서울 스테이징 로컬 준비
+
+3263ea0 기준 Java 21의 `mvnw.cmd -B -Pdb-test verify`에서 기본 111개·통합 86개가 실패와 건너뜀 없이 통과했다. 재빌드한 JAR SHA-256은 `44fd362b0f7b7db9cc771b46b07a55dcab5e828f987390366c6af93b11d09e6b`이다. ARM64 에뮬레이션에서는 아래 이전 검증 JAR의 offline 기동을 확인했다. 전용 PostgreSQL 16 복원과 prod 계정·인증 검증은 로컬 테스트에서 수행했다.
+
+서울 템플릿은 cfn-lint 1.64.0, 워크플로는 actionlint, 배포 스크립트는 bash 구문 검사를 통과했다. 합성 로그 두 건으로 지연 백분위 집계를 확인했다. AWS 리소스 생성·권한·네이티브 ARM64·실제 배포 및 장애 복구·GitHub Actions 실행은 미검증이다.
+
 ## 2026-12-30 Spring Boot 4.1.4 배포 후보
 
 서버 `b0d996f` 기반 로컬 수정본을 Java 21에서 검증했다. JAR SHA-256은 `df03a0763f08a90945ec4707d1e192b0cadf92957a4b018aeb3533f916952b4e`이다. 재빌드하면 해시를 새로 기록한다.

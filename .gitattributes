@@ -1,4 +1,5 @@
 /mvnw text eol=lf
+/deploy/*.sh text eol=lf
 /mvnw.cmd text eol=crlf
 /pom.xml text eol=lf
 /.editorconfig text eol=lf
