@@ -9,6 +9,7 @@ import com.chozy.server.common.error.BusinessException;
 import com.chozy.server.common.security.JwtTokens;
 import com.chozy.server.member.repository.MemberRepository;
 import com.fasterxml.jackson.databind.*;
+import com.zaxxer.hikari.HikariDataSource;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -48,6 +49,7 @@ class AuthDatabaseIT {
     p.add("JWT_SECRET_BASE64", () -> KEY);
   }
   @Autowired AuthService auth;
+  @Autowired HikariDataSource dataSource;
   @Autowired MemberRepository members;
   @Autowired PasswordEncoder encoder;
   @Autowired JwtTokens jwt;
@@ -182,6 +184,8 @@ class AuthDatabaseIT {
       try (var c = java.sql.DriverManager.getConnection(DB.getJdbcUrl(), DB.getUsername(), DB.getPassword())) { break; }
       catch (java.sql.SQLException ex) { if (System.nanoTime() > deadline) throw ex; Thread.sleep(200); }
     }
+    // The readiness probe uses a new connection. The pool may still hold pre-restart sessions.
+    dataSource.getHikariPoolMXBean().softEvictConnections();
     var freshVerifier = new JwtTokens(KEY, 3600, 1209600, Clock.systemUTC());
     assertThat(freshVerifier.verify(login.refreshToken(), "refresh").memberId()).isEqualTo(login.userId());
     assertThat(auth.reissue(login.refreshToken()).refreshToken()).isNotEqualTo(login.refreshToken());

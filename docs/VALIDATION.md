@@ -2,6 +2,10 @@
 
 [현재 상태](CONTEXT.md) · [다음 할 일](NEXT_STEPS.md) · [재현 절차](API_TESTING.md) · [배포 체크리스트](DEPLOYMENT.md) · [수집기 검증](https://github.com/Chozy-dev/Chozy-DataCollector/blob/main/docs/VALIDATION.md)
 
+## 2026-12-31 인증 DB 재시작 검증
+
+GitHub Actions에서 PostgreSQL 재시작 직후 토큰 재발급이 끊어진 연결을 사용해 실패했다. 새 JDBC 연결로 준비 상태를 확인한 후 테스트의 HikariCP 풀에서 재시작 이전 연결을 정리한다. 기존 토큰 해시 대조, 새 검증기로 서명 확인, 실제 재발급과 토큰 교체 검증은 유지했다. Java 21에서 `mvnw.cmd -B -Pdb-test -Dit.test=AuthDatabaseIT verify`로 기본 111개와 인증 통합 15개가 모두 통과했다. 운영 연결 설정은 변경하지 않았으며 운영 중 DB 장애 자동 복구는 검증 범위 밖이다.
+
 ## 2026-12-30 서울 스테이징 로컬 준비
 
 3263ea0 기준 Java 21의 `mvnw.cmd -B -Pdb-test verify`에서 기본 111개·통합 86개가 실패와 건너뜀 없이 통과했다. 재빌드한 JAR SHA-256은 `44fd362b0f7b7db9cc771b46b07a55dcab5e828f987390366c6af93b11d09e6b`이다. ARM64 에뮬레이션에서는 아래 이전 검증 JAR의 offline 기동을 확인했다. 전용 PostgreSQL 16 복원과 prod 계정·인증 검증은 로컬 테스트에서 수행했다.
