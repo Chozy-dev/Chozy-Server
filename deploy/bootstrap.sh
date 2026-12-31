@@ -31,6 +31,7 @@ http {
     ssl_protocols TLSv1.2 TLSv1.3;
     location / {
       limit_req zone=staging burst=30 nodelay;
+      limit_req_status 429;
       proxy_pass http://127.0.0.1:8080;
       proxy_set_header Host $host;
       proxy_set_header X-Forwarded-Proto https;
@@ -107,6 +108,15 @@ aws secretsmanager get-secret-value --secret-id "$SECRET" --query SecretString -
              (.jwt | test("^[A-Za-z0-9+/]{43,}={0,2}$"))
           then "CHOZY_DB_PASSWORD=\(.password)\nJWT_SECRET_BASE64=\(.jwt)"
           else error("invalid runtime secret") end' >"$DOCKER_CONFIG/app.env"
+ready() {
+  local base=https://127.0.0.1:8443 status
+  status=$(curl --max-time 3 --cacert tls.crt -s -o /dev/null -w '%{http_code}' "$base/my/dashboard") || return 1
+  [[ "$status" == 401 ]] || return 1
+  # A 401 can come from the authentication filter without reaching PostgreSQL.
+  curl --max-time 3 --cacert tls.crt -fs "$base/auth/check-login-id?loginId=chozyprobe" |
+    jq -es 'length == 1 and .[0].status == 200 and .[0].data.loginId == "chozyprobe" and
+            (.[0].data.available | type == "boolean")' >/dev/null
+}
 start() {
   docker run -d --name chozy-server --restart unless-stopped --read-only --tmpfs /tmp \
     --memory 1500m --cpus 1.25 --cap-drop ALL --security-opt no-new-privileges \
@@ -117,12 +127,12 @@ start() {
     -e SPRING_PROFILES_ACTIVE=prod -e CHOZY_DB_USERNAME=chozy_runtime \
     -e "CHOZY_DB_URL=jdbc:postgresql://$DATABASE:5432/chozy?sslmode=verify-full&sslrootcert=/rds-ca.pem" \
     -e CORS_ALLOWED_ORIGINS="$ORIGIN" -e APP_AUTH_UNVERIFIED_SIGNUP_ENABLED=false \
+    -e APP_SECURITY_LIMIT_TOTAL=360 -e APP_SECURITY_LIMIT_WRITES=60 \
     -e OPENAPI_ENABLED=false -e OPENAPI_PUBLIC=false "$1" || return 1
-  for _ in {1..45}; do
+  local deadline=$((SECONDS + 120))
+  while (( SECONDS < deadline )); do
     sleep 2
-    if [[ $(curl --max-time 3 --cacert tls.crt -s -o /dev/null -w '%{http_code}' https://127.0.0.1:8443/my/dashboard) == 401 ]]; then
-      return 0
-    fi
+    if ready; then return 0; fi
   done
   return 1
 }

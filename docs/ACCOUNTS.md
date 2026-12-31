@@ -30,7 +30,7 @@ Spring Security OAuth2 JOSE의 Nimbus 구현을 사용한다. HS256만 허용하
 
 issuer=chozy, sub=회원 ID, type=access/refresh, 임의 UUID jti, iat/exp를 서명한다. 서명/알고리즘/issuer/유형/필수 claim/시각을 검증하며 시계 유예는 없다. `JWT_ACCESS_SECONDS` 기본 3600(1시간), `JWT_REFRESH_SECONDS` 기본 1209600(14일)이다. 운영은 TLS 및 시간 동기화가 필요하며 키 변경은 기존 토큰을 무효화한다. 키 버전/무중단 교체 정책은 후속 과제다. 외부 인증 서버·Redis는 도입하지 않았다.
 
-V3 `V3__create_refresh_tokens.sql`은 chozy.refresh_tokens(id, member_id FK, token_hash UNIQUE, expires_at, created_at, revoked_at)와 회원/만료 인덱스를 추가한다. 고엔트로피 서명 토큰의 SHA-256 해시만 저장하며 원문은 응답 시 전달한다. 로그인마다 별도 토큰을 생성해 복수 기기 로그인을 허용한다. 서버 재시작 후에도 같은 키와 DB로 검증한다.
+V3 `V3__create_refresh_tokens.sql`은 chozy.refresh_tokens(id, member_id FK, token_hash UNIQUE, expires_at, created_at, revoked_at)와 회원/만료 인덱스를 추가한다. 고엔트로피 서명 토큰의 SHA-256 해시만 저장하며 원문은 응답 시 전달한다. 로그인은 회원 조회 후 DB 연결을 반납하고 BCrypt로 검증한다. 성공하면 새 트랜잭션에서 회원 행을 잠그고 활성 상태와 인증 버전을 다시 확인한 뒤 토큰을 발급한다. 검증 중 비밀번호 변경이나 탈퇴가 발생하면 발급을 거부한다. 로그인마다 별도 토큰을 생성해 복수 기기 로그인을 허용한다. 서버 재시작 후에도 같은 키와 DB로 검증한다.
 
 재발급은 Access 없이 Refresh의 서명·만료·유형 및 저장 해시/소유자/유효 상태를 확인한다. PESSIMISTIC_WRITE 행 잠금과 단일 트랜잭션으로 이전 토큰 revoke와 새 토큰 저장을 원자적으로 수행한다. 동시 재발급은 하나만 성공하며 이전 토큰 재사용은 A004다. 재사용 시 후속 토큰까지 자동 폐기하는 family 정책은 적용하지 않았다. 로그아웃은 Access 회원 ID와 Refresh 소유자를 대조한 뒤 같은 행 잠금으로 무효화한다. 타인 토큰은 C006이며 해당 토큰은 보존된다.
 

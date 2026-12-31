@@ -24,6 +24,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionOperations;
 
 class AccountWithdrawalServiceTest {
   private static final String PASSWORD = "ExamplePassword123!";
@@ -67,12 +68,32 @@ class AccountWithdrawalServiceTest {
     member.withdraw(NOW);
     var repository = mock(MemberRepository.class);
     var jwt = mock(JwtTokens.class);
-    var auth = new AuthService(repository, refreshTokens, encoder, jwt, mock(SignupPolicy.class), members);
-    when(repository.lockByLoginId(member.getLoginId())).thenReturn(Optional.of(member));
+    var auth = new AuthService(repository, refreshTokens, encoder, jwt, mock(SignupPolicy.class), members,
+        TransactionOperations.withoutTransaction());
+    when(repository.findByLoginId(member.getLoginId())).thenReturn(Optional.of(member));
 
     assertThatThrownBy(() -> auth.login(new Login(member.getLoginId(), PASSWORD)))
         .isInstanceOfSatisfying(BusinessException.class,
             ex -> assertThat(ex.errorCode()).isEqualTo(ErrorCode.INVALID_AUTHENTICATION));
+    verifyNoInteractions(jwt, refreshTokens);
+  }
+
+  @Test
+  void passwordChangedDuringVerificationPreventsTokenIssue() {
+    var repository = mock(MemberRepository.class);
+    var jwt = mock(JwtTokens.class);
+    var auth = new AuthService(repository, refreshTokens, encoder, jwt, mock(SignupPolicy.class),
+        new MemberAccess(repository), TransactionOperations.withoutTransaction());
+    when(repository.findByLoginId(member.getLoginId())).thenReturn(Optional.of(member));
+    var current = new Member("seller", member.getPasswordHash(), "seller", "seller@example.com", NOW, NOW);
+    ReflectionTestUtils.setField(current, "id", principal.memberId());
+    current.changePassword(encoder.encode("NewPassword123!"));
+    when(repository.lockById(principal.memberId())).thenReturn(Optional.of(current));
+
+    assertThatThrownBy(() -> auth.login(new Login(member.getLoginId(), PASSWORD)))
+        .isInstanceOfSatisfying(BusinessException.class,
+            ex -> assertThat(ex.errorCode()).isEqualTo(ErrorCode.INVALID_AUTHENTICATION));
+    verify(repository).lockById(principal.memberId());
     verifyNoInteractions(jwt, refreshTokens);
   }
 

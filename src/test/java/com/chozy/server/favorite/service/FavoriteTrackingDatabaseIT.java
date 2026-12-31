@@ -46,6 +46,11 @@ class FavoriteTrackingDatabaseIT extends AccountPostgresITSupport {
         .contentType(MediaType.APPLICATION_JSON).content("{\"reportId\":" + report + ",\"status\":\"INTERESTED\"}"))
         .andExpect(status().isCreated()).andExpect(jsonPath("$.data.selectedOption.optionId").value("01"));
     long id = response(response).at("/data/favoriteId").asLong();
+    // Registration uses the JVM clock, but the poll query compares against PostgreSQL now().
+    assertThat(jdbc.sql("""
+        UPDATE chozy.member_favorites SET next_supply_at=now()
+        WHERE id=:id AND next_supply_at=created_at
+        """).param("id", id).update()).isOne();
     var beans = new DefaultListableBeanFactory();
     beans.registerSingleton("catalog", (UrlProductCatalog) (source, key) -> Optional.of(new UrlProductCatalog.Product(
         "물병", List.of(new Option("02", "파랑", ONE, TEN), new Option("01", "빨강", valueOf(1200), ZERO)),

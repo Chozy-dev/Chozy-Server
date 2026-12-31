@@ -23,7 +23,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.*;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.testcontainers.containers.PostgreSQLContainer;
 
 @SpringBootTest(properties = {"app.auth.unverified-signup-enabled=true", "springdoc.api-docs.enabled=true", "app.security.docs-public=true"})
@@ -51,7 +53,7 @@ class AuthDatabaseIT {
   @Autowired AuthService auth;
   @Autowired HikariDataSource dataSource;
   @Autowired MemberRepository members;
-  @Autowired PasswordEncoder encoder;
+  @MockitoSpyBean PasswordEncoder encoder;
   @Autowired JwtTokens jwt;
   @Autowired MockMvc mvc;
   @Autowired ObjectMapper mapper;
@@ -62,6 +64,22 @@ class AuthDatabaseIT {
     return auth.login(new Login(id, "ExamplePassword123!"));
   }
   String body(Object value) throws Exception { return mapper.writeValueAsString(value); }
+  @Test void loginReleasesConnectionBeforePasswordVerification() {
+    String loginId = id();
+    var input = signup(loginId);
+    auth.signup(input);
+    var checked = new java.util.concurrent.atomic.AtomicBoolean();
+    org.mockito.Mockito.doAnswer(invocation -> {
+      assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+      assertThat(dataSource.getHikariPoolMXBean().getActiveConnections()).isZero();
+      checked.set(true);
+      return invocation.callRealMethod();
+    }).when(encoder).matches(org.mockito.Mockito.eq(input.password()), org.mockito.Mockito.anyString());
+
+    auth.login(new Login(loginId, input.password()));
+    assertThat(checked.get()).isTrue();
+  }
+
   @Test void signupContractNormalizationHashAndUnverifiedState() throws Exception {
     String id = id();
     var input = new Signup("  " + id.toUpperCase(Locale.ROOT) + "  ", "ExamplePassword123!", " seller ", "  " + id.toUpperCase(Locale.ROOT) + "@EXAMPLE.COM  ", true, true);
