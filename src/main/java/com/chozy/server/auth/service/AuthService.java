@@ -17,7 +17,9 @@ import java.util.HexFormat;
 import org.springframework.context.annotation.Profile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 @Service
 @Profile({"database", "dbdev"})
@@ -28,12 +30,15 @@ public class AuthService {
   private final JwtTokens jwt;
   private final SignupPolicy policy;
   private final MemberAccess memberAccess;
+  private final TransactionOperations transactions;
   private final String dummyHash;
   public AuthService(MemberRepository members, RefreshTokenRepository refreshTokens,
-      PasswordEncoder encoder, JwtTokens jwt, SignupPolicy policy, MemberAccess memberAccess) {
+      PasswordEncoder encoder, JwtTokens jwt, SignupPolicy policy, MemberAccess memberAccess,
+      TransactionOperations transactions) {
     this.members = members; this.refreshTokens = refreshTokens; this.encoder = encoder;
     this.jwt = jwt; this.policy = policy;
     this.memberAccess = memberAccess;
+    this.transactions = transactions;
     dummyHash = encoder.encode(java.util.UUID.randomUUID().toString());
   }
   @Transactional
@@ -55,16 +60,22 @@ public class AuthService {
       throw new BusinessException(ErrorCode.INVALID_INPUT);
     return new Availability(id, !members.existsByLoginId(id));
   }
-  @Transactional
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
   public LoginResult login(Login request) {
-    var member = members.lockByLoginId(request.loginId());
+    // Release the read connection before BCrypt. Password changes and withdrawal bump the version.
+    var member = members.findByLoginId(request.loginId());
     boolean matches = PasswordPolicy.fitsBcrypt(request.password())
         && encoder.matches(request.password(), member.map(Member::getPasswordHash).orElse(dummyHash));
     if (member.isEmpty() || !matches) throw invalid();
-    var m = member.orElseThrow();
-    if (!m.isActive()) throw invalid();
-    Tokens tokens = issue(m);
-    return new LoginResult(m.getId(), m.getNickname(), tokens.accessToken(), tokens.refreshToken(), "Bearer", tokens.expiresIn());
+    var snapshot = member.orElseThrow();
+    if (!snapshot.isActive()) throw invalid();
+    var principal = new AuthenticatedMember(snapshot.getId(), snapshot.getCredentialVersion());
+    return transactions.execute(status -> {
+      var current = memberAccess.lockCurrent(principal);
+      Tokens tokens = issue(current);
+      return new LoginResult(current.getId(), current.getNickname(), tokens.accessToken(),
+          tokens.refreshToken(), "Bearer", tokens.expiresIn());
+    });
   }
   @Transactional
   public Tokens reissue(String raw) {

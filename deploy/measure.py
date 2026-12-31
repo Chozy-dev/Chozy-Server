@@ -43,17 +43,31 @@ def summarize(rows):
 
 def timings(path, start, end):
     values = []
-    errors = 0
-    for line in path.read_text().splitlines():
-        stamp, status, elapsed = line.split()
-        if start <= dt.datetime.fromisoformat(stamp) < end:
-            values.append(float(elapsed) * 1000)
-            errors += int(status) >= 500
-    if not values:
+    count = limited = client_errors = server_errors = 0
+    with path.open(encoding="utf-8") as log:
+        for line in log:
+            stamp, status, elapsed = line.split()
+            if not start <= dt.datetime.fromisoformat(stamp) < end:
+                continue
+            code = int(status)
+            count += 1
+            if 200 <= code < 300:
+                values.append(float(elapsed) * 1000)
+            elif 400 <= code < 500:
+                client_errors += 1
+                limited += code == 429
+            elif code >= 500:
+                server_errors += 1
+    if not count:
         return {"incomplete": True}
+    report = dict(count=count, http2xx=len(values), http4xx=client_errors, http429=limited,
+                  http5xx=server_errors, non2xx_rate=(count - len(values)) / count)
+    if not values:
+        return dict(report, incomplete=True)
     values.sort()
-    return dict(count=len(values), http5xx=errors, **{
-        f"p{p}_ms": values[math.ceil(len(values) * p / 100) - 1] for p in (50, 95, 99)})
+    report["success"] = {
+        f"p{p}_ms": values[math.ceil(len(values) * p / 100) - 1] for p in (50, 95, 99)}
+    return report
 
 
 if __name__ == "__main__":

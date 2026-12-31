@@ -2,6 +2,13 @@
 
 [현재 상태](CONTEXT.md) · [다음 할 일](NEXT_STEPS.md) · [재현 절차](API_TESTING.md) · [배포 체크리스트](DEPLOYMENT.md) · [수집기 검증](https://github.com/Chozy-dev/Chozy-DataCollector/blob/main/docs/VALIDATION.md)
 
+## 2026-12-31 로그인 DB 점유와 비공개 배포 점검
+
+- Java 21에서 `mvnw.cmd -B -Pdb-test verify`로 기본 112개와 PostgreSQL 통합 87개가 통과했다. 독립된 로그인 검증에서 BCrypt 호출 시 활성 트랜잭션이 없고 HikariCP 사용 연결이 0개임을 확인했다. 비밀번호 변경으로 인증 버전이 달라지면 토큰을 발급하지 않는다.
+- 첫 실행에서 관심상품 추적 시험이 갱신 전 가격을 반환했다. 등록 시 앱 시각으로 예약한 값이 등록 시각과 같은지 검사하고, 시험 대상 한 건의 실행 시각을 PostgreSQL 기준으로 맞춘 뒤 전체 재실행했다. 실제 추적 로직은 유지했다.
+- 별도 로컬 PostgreSQL 16과 스테이징 설정의 prod JAR에 직접 요청했다. 같은 계정으로 동시 로그인 8건 모두 200이었다. 마이페이지 401과 DB 조회 200을 포함해 쓰기 60건, 전체 360건까지 요청 제한을 통과했고 각각의 다음 요청에서 429를 확인했다. 가입 차단 403은 쓰기에 포함하며 쓰기 초과로 차단한 요청은 전체 사용량에 더하지 않는다.
+- Bash와 jq가 있는 환경에서 `python3 -B -m unittest discover -s deploy` 3개가 통과했다. 모의 응답으로 인증·DB 확인과 실패 처리를, 합성 로그로 성공 응답 백분위와 차단·실패 집계를 검증했다. bootstrap.sh 구문, 서울 템플릿 생성과 actionlint도 확인했다. AWS 배포, 실제 프록시 제한·복구, 운영 처리량은 검증하지 않았다.
+
 ## 2026-12-31 인증 DB 재시작 검증
 
 GitHub Actions에서 PostgreSQL 재시작 직후 토큰 재발급이 끊어진 연결을 사용해 실패했다. 새 JDBC 연결로 준비 상태를 확인한 후 테스트의 HikariCP 풀에서 재시작 이전 연결을 정리한다. 기존 토큰 해시 대조, 새 검증기로 서명 확인, 실제 재발급과 토큰 교체 검증은 유지했다. Java 21에서 `mvnw.cmd -B -Pdb-test -Dit.test=AuthDatabaseIT verify`로 기본 111개와 인증 통합 15개가 모두 통과했다. 운영 연결 설정은 변경하지 않았으며 운영 중 DB 장애 자동 복구는 검증 범위 밖이다.

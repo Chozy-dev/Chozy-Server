@@ -57,7 +57,7 @@ API를 구현할 때 **HTTP 메서드 + 정확한 경로**를 SecurityConfigurat
 
 ### 요청 제한
 
-`prod`에서는 JWT 검사 전에 `RequestLimitFilter`가 연결 IP별 첫 요청부터 60초간 전체 120회, 그중 GET·HEAD·OPTIONS 이외 요청은 20회까지 허용한다. 초과하면 HTTP 429, 공통 코드 `C013`과 `Retry-After`(초)를 반환한다. 이 코드는 서버가 추가한 계약이며 월 무료 분석 한도 `R001`과 구분한다.
+`prod`에서는 JWT 검사 전에 `RequestLimitFilter`가 기본적으로 연결 IP별 첫 요청부터 60초간 전체 120회, 그중 GET·HEAD·OPTIONS 이외 요청은 20회까지 허용한다. 초과하면 HTTP 429, 공통 코드 `C013`과 `Retry-After`(초)를 반환한다. 이 코드는 서버가 추가한 계약이며 월 무료 분석 한도 `R001`과 구분한다.
 
 `APP_SECURITY_LIMIT_TOTAL`과 `APP_SECURITY_LIMIT_WRITES`는 양수이고 후자가 전자 이하여야 한다. 인스턴스별 최대 20,000개 IP를 보관하며 가득 차면 새 IP에 429를 반환한다. 헤더에서 직접 주소를 읽지 않는다. 프록시 뒤에서는 여러 사용자가 IP 하나로 집계될 수 있다. 신뢰할 프록시에서 실제 주소를 검증하고 여러 인스턴스에 걸친 제한을 적용한다.
 
